@@ -29,7 +29,10 @@ public:
             return false;
         }
 
-        mountSubKey_ = userSid + L"\\VirtLauncher_" + HashPath(hivePath_);
+        wchar_t hashText[32] = {};
+        _snwprintf(hashText, 31, L"%016I64X", HashPath(hivePath_));
+        hashText[31] = L'\\0';
+        mountSubKey_ = userSid + L"\\VirtLauncher_" + hashText;
         if (!AcquirePathMutex()) return false;
 
         if (!EnablePrivilege(SE_RESTORE_NAME) ||
