@@ -7,7 +7,6 @@ del /Q build\*.exe build\*.dll 2>nul
 set "DETOURS_PATH=%~dp0detours"
 set "SRCDIR=%~dp0"
 
-
 if not exist "%DETOURS_PATH%\include\detours.h" (
     echo ERROR: Detours not found at %DETOURS_PATH%
     pause & exit /b 1
@@ -31,7 +30,7 @@ if "%VCVARS%"=="" (
     pause & exit /b 1
 )
 
-:: Prime the toolchain environment so we can detect the optional CRT shim.
+:: Prime the toolchain environment and detect the optional modern CRT shim.
 call "%VCVARS%" x86
 if errorlevel 1 (
     echo ERROR: vcvarsall.bat failed.
