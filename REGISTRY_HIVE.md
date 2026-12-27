@@ -45,7 +45,7 @@ The DLL loads the hive lazily on the first in-scope registry operation, outside 
 
 ## 32-bit and 64-bit
 
-Build both `VirtHook32.dll` and `VirtHook64.dll`. Each must match the target process architecture. Both modes pass the target's WOW64 view flags through to the virtual key operations. Sharing one hive file between simultaneous x86/x64 processes is supported by the APPKEY Windows API contract. MOUNT mode is intended for a single active process per hive file; concurrent MOUNT attempts can fail because Windows will not mount the same hive file twice. Validate the exact WOW64 view behavior on the Windows versions you support.
+Build both `VirtHook32.dll` and `VirtHook64.dll`. Each must match the target process architecture. The DLL keeps the default 32-bit and 64-bit process views in separate internal branches (`__VirtHookView32` and `__VirtHookView64`) inside the same `.hiv`, because an application hive is not mounted under the normal `HKLM\\Software` / `HKCU\\Software` namespace where WOW64 redirection normally applies. This preserves the normal separation between a 32-bit process and a 64-bit process using the same logical key path. Explicit cross-view opens that pass `KEY_WOW64_32KEY` or `KEY_WOW64_64KEY` are not yet routed to the alternate internal branch. APPKEY supports a shared hive file across processes; MOUNT is intended for one active process at a time because Windows will not mount the same hive file twice. Validate exact behavior on the Windows versions you support.
 
 ## Important
 
