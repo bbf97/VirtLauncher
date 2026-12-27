@@ -147,13 +147,20 @@ public:
     // MOUNT is explicitly unloaded only when this instance mounted it.
     bool Shutdown(bool flushFirst) {
         if (!root_) return true;
+        Trace(L"Shutdown: begin");
 
         DWORD flushError = ERROR_SUCCESS;
-        if (flushFirst && !Flush())
-            flushError = lastError_;
+        if (flushFirst) {
+            Trace(L"Shutdown: flushing hive");
+            if (!Flush())
+                flushError = lastError_;
+            Trace(L"Shutdown: flush returned");
+        }
 
         HKEY root = root_;
+        Trace(L"Shutdown: closing root handle");
         LONG closeRc = RegCloseKey(root);
+        Trace(L"Shutdown: root close returned");
         if (closeRc != ERROR_SUCCESS) {
             lastError_ = (DWORD)closeRc;
             return false;
@@ -164,7 +171,9 @@ public:
         // RegUnLoadKey performs the hive unload/flush path itself; returning
         // early here would leave the mount stranded under HKU after exit.
         if (mode_ == MODE_MOUNT && mountedByThisProcess_) {
+            Trace(L"Shutdown: unloading MOUNT hive");
             LONG unloadRc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            Trace(L"Shutdown: RegUnLoadKey returned");
             if (unloadRc != ERROR_SUCCESS) {
                 lastError_ = (DWORD)unloadRc;
                 // The hive remains mounted. Do not delete or replace its file.
