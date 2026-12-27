@@ -1,0 +1,33 @@
+# Registry hive regression tests
+
+These tests load `VirtHook.dll` directly into a small test process. This simulates the important part of the proxy-DLL workflow: the DLL is already loaded before the application accesses the registry. The test deliberately does not use `VirtLauncher.exe`.
+
+## Build
+
+1. Build the main project from the repository root using `BUILD.bat`. This produces `build\VirtHook32.dll` and `build\VirtHook64.dll`.
+2. Run `tests\BUILD_TESTS.bat` from a Visual Studio Developer Command Prompt. It creates x86 and x64 test executables under `tests\build`.
+
+## Run
+
+Run `tests\RUN_TESTS.bat` as a normal user to test APPKEY persistence in both architectures. The script checks:
+
+- HKCU\Software and HKLM\Software virtual writes.
+- Nested key creation.
+- Persistence across separate process launches.
+- No corresponding keys leaked into the real HKCU/HKLM registry views.
+
+Run the same script from an elevated command prompt to additionally exercise explicit MOUNT mode. MOUNT requires the relevant backup/restore privileges; if those privileges are unavailable, the test should fail rather than silently switching modes.
+
+The script uses a random test ID and temporary hive files. It does not delete the hive files automatically, so failed runs can be inspected.
+
+## Manual mode selection
+
+The test executable sets these environment variables before loading the DLL:
+
+- `VIRTHOOK_HIVE`: full path to the hive file.
+- `VIRTHOOK_HIVE_MODE`: `appkey` or `mount`.
+- It clears `VIRTLAUNCHER_REG` so the legacy Launcher-owned registry path cannot take precedence.
+
+## Important
+
+These are runtime regression tests, not proof of successful execution on every Windows version. Record the Windows build, process elevation, architecture, and test output when reporting results.
