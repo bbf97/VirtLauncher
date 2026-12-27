@@ -39,7 +39,7 @@ Set `VIRTHOOK_HIVE` to override the path. Set `VIRTHOOK_HIVE_MODE` to `auto`, `a
 
 ## Saving and lifecycle
 
-The DLL loads the hive lazily on the first in-scope registry operation, outside `DllMain` and the loader lock. On orderly `ExitProcess`, it closes its tracked virtual registry handles, calls `RegFlushKey`, then closes the root handle. APPKEY is automatically unloaded by Windows when all handles to the hive are closed. MOUNT is explicitly unloaded when no other handles keep it busy.
+The DLL loads the hive lazily on the first in-scope registry operation, outside `DllMain` and the loader lock. On orderly `ExitProcess` or an in-process `NtTerminateProcess` targeting itself, it closes its tracked virtual registry handles, calls `RegFlushKey`, then closes the root handle. APPKEY is automatically unloaded by Windows when all handles to the hive are closed. MOUNT is explicitly unloaded when no other handles keep it busy.
 
 `RegFlushKey` is intentionally not called on every registry write: Microsoft documents that it is expensive and blocks modifications to the hive while flushing. Unexpected forced termination (for example, an external `TerminateProcess`) cannot run the DLL's orderly-exit hook; Windows still owns the hive backing file, but the last unflushed changes are not guaranteed.
 
