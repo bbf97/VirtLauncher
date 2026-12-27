@@ -55,15 +55,17 @@
 //       All are handle-based and the handle was already redirected at
 //       NtCreateFile/NtOpenFile time.
 //
-// Config via environment variables set by VirtLauncher.exe:
-//   VIRTLAUNCHER_REG   = NT reg base  e.g. \Registry\User\SID\VirtApp
-//   VIRTLAUNCHER_FS    = path to FS redirect config file   (--config)
-//   VIRTLAUNCHER_FSDIR = Win32 path to virtual store root  (--filesystem)
-//   VIRTLAUNCHER_DLL   = absolute path to this DLL (for child injection)
+// Registry proxy-DLL configuration:
+//   VIRTHOOK_HIVE       = optional path to persistent .hiv file
+//   VIRTHOOK_HIVE_MODE  = auto | appkey | mount (default: auto)
 //
-// User-settable flags propagated by VirtLauncher.exe:
-//   VLAUNCHER_DEBUG=1  = enable OutputDebugString logging (--debug)
-//
+// Legacy / optional VirtLauncher configuration:
+//   VIRTLAUNCHER_REG    = legacy mounted NT registry base
+//   VIRTLAUNCHER_FS     = filesystem redirect config file
+//   VIRTLAUNCHER_FSDIR  = filesystem virtual-store root
+//   VIRTLAUNCHER_DLL    = optional child-process injection DLL path
+//   VLAUNCHER_DEBUG=1   = enable OutputDebugString logging
+
 // ============================================================
 // Build instructions (see BUILD.bat):
 // NOTE: MinGW is NOT supported (Microsoft Detours requires MSVC).
