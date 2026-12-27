@@ -106,16 +106,22 @@ public:
     // MOUNT is explicitly unloaded only when this instance mounted it.
     bool Shutdown(bool flushFirst) {
         if (!root_) return true;
-        if (flushFirst && !Flush()) return false;
+
+        DWORD flushError = ERROR_SUCCESS;
+        if (flushFirst && !Flush())
+            flushError = lastError_;
 
         HKEY root = root_;
-        root_ = NULL;
         LONG closeRc = RegCloseKey(root);
         if (closeRc != ERROR_SUCCESS) {
             lastError_ = (DWORD)closeRc;
             return false;
         }
+        root_ = NULL;
 
+        // Always attempt to unload a MOUNT hive even if RegFlushKey failed.
+        // RegUnLoadKey performs the hive unload/flush path itself; returning
+        // early here would leave the mount stranded under HKU after exit.
         if (mode_ == MODE_MOUNT && mountedByThisProcess_) {
             LONG unloadRc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
             if (unloadRc != ERROR_SUCCESS) {
@@ -127,8 +133,8 @@ public:
 
         mode_ = MODE_NONE;
         mountedByThisProcess_ = false;
-        lastError_ = ERROR_SUCCESS;
-        return true;
+        lastError_ = flushError;
+        return flushError == ERROR_SUCCESS;
     }
 
     static std::wstring GetDefaultHivePath() {
