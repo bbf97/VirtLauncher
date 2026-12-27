@@ -33,7 +33,7 @@ APPKEY does not require mounting a hive under HKU/HKLM and does not require the 
 
 ## Hive file path
 
-By default the DLL uses the target executable's path with its extension changed to `.hiv` (for example, `MyProgram.exe` uses `MyProgram.hiv` in the same directory).
+By default the DLL uses the target executable's directory with the executable extension changed to `.hiv` when that directory is writable. If it is not writable (for example, under Program Files), it falls back to `%LOCALAPPDATA%\VirtHook\<program>.hiv`.
 
 Set `VIRTHOOK_HIVE` to override the path. Set `VIRTHOOK_HIVE_MODE` to `auto`, `appkey`, or `mount`.
 
@@ -45,7 +45,7 @@ The DLL loads the hive lazily on the first in-scope registry operation, outside 
 
 ## 32-bit and 64-bit
 
-Build both `VirtHook32.dll` and `VirtHook64.dll`. Each must match the target process architecture. Both modes pass the target's WOW64 view flags through to the virtual key operations. Sharing one hive file between simultaneous x86/x64 processes is supported by the APPKEY Windows API contract; MOUNT mode is subject to Windows hive mount/file-sharing constraints. Validate the exact WOW64 view behavior on the Windows versions you support.
+Build both `VirtHook32.dll` and `VirtHook64.dll`. Each must match the target process architecture. Both modes pass the target's WOW64 view flags through to the virtual key operations. Sharing one hive file between simultaneous x86/x64 processes is supported by the APPKEY Windows API contract. MOUNT mode is intended for a single active process per hive file; concurrent MOUNT attempts can fail because Windows will not mount the same hive file twice. Validate the exact WOW64 view behavior on the Windows versions you support.
 
 ## Important
 
