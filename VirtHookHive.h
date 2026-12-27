@@ -28,11 +28,25 @@ public:
         : root_(NULL), mode_(MODE_NONE), mountedByThisProcess_(false),
           lastError_(ERROR_SUCCESS) {}
 
+    static wchar_t* TracePathBuffer() {
+        static wchar_t path[MAX_PATH * 4] = {};
+        return path;
+    }
+
+    static void SetTracePath(const wchar_t* path) {
+        wchar_t* destination = TracePathBuffer();
+        destination[0] = L'\\0';
+        if (!path) return;
+        size_t count = wcslen(path);
+        const size_t capacity = MAX_PATH * 4;
+        if (count >= capacity) count = capacity - 1;
+        CopyMemory(destination, path, count * sizeof(WCHAR));
+        destination[count] = L'\\0';
+    }
+
     static void Trace(const wchar_t* message) {
-        wchar_t path[MAX_PATH * 4] = {};
-        DWORD length = GetEnvironmentVariableW(L"VIRTHOOK_HIVE_TRACE",
-            path, (DWORD)(sizeof(path) / sizeof(path[0])));
-        if (!length || length >= sizeof(path) / sizeof(path[0])) return;
+        const wchar_t* path = TracePathBuffer();
+        if (!path[0]) return;
 
         HANDLE file = CreateFileW(path, GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -45,9 +59,9 @@ public:
             message ? message : L"(null)", -1, line,
             (int)sizeof(line) - 2, NULL, NULL);
         if (bytes > 0) {
-            --bytes; // Exclude the terminating NUL.
-            line[bytes++] = '\r';
-            line[bytes++] = '\n';
+            --bytes;
+            line[bytes++] = '\\r';
+            line[bytes++] = '\\n';
             DWORD written = 0;
             WriteFile(file, line, (DWORD)bytes, &written, NULL);
             FlushFileBuffers(file);
