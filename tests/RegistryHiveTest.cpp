@@ -80,6 +80,11 @@ int wmain(int argc, wchar_t** argv)
     // registry hive managed entirely by VirtHook.dll.
     SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", NULL);
 
+    wchar_t tracePath[1024] = {};
+    DWORD traceLength = GetEnvironmentVariableW(L"VIRTHOOK_HIVE_TRACE",
+        tracePath, (DWORD)(sizeof(tracePath) / sizeof(tracePath[0])));
+    std::wcout << L"TEST_TRACE_PATH: "
+               << (traceLength ? tracePath : L"(not set)") << std::endl;
     std::wcout << L"TEST_STAGE: before LoadLibrary" << std::endl;
     HMODULE hook = LoadLibraryW(dllPath.c_str());
     if (!hook) {
