@@ -315,7 +315,10 @@ private:
             RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
             return false;
         }
-        if (!MarkSnapshotReady()) return false;
+        if (!MarkSnapshotReady()) {
+            RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            return false;
+        }
 
         rc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
         if (rc != ERROR_SUCCESS) {
