@@ -2592,6 +2592,9 @@ static void LoadFsConfig(const std::wstring& path) {
 static void LoadConfig() {
     wchar_t buf[2048] = {0};
 
+    if (GetEnvironmentVariableW(L"VIRTHOOK_HIVE_TRACE", buf, 2047) > 0)
+        VirtHookHiveManager::SetTracePath(buf);
+
     // ---- Read the debug flag FIRST so subsequent VL_DBG calls work ----
     if (GetEnvironmentVariableW(L"VLAUNCHER_DEBUG", buf, 2047) > 0)
         g_DebugEnabled = (_wcsicmp(buf, L"1")    == 0 ||
