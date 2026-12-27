@@ -50,3 +50,8 @@ jobs:
         shell: cmd
         run: |
           call tests\RUN_TESTS.bat
+
+      - name: Run APPKEY tests as a standard user
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\RUN_NONADMIN_TESTS.ps1
