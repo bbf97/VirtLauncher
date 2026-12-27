@@ -41,6 +41,10 @@ $process.Refresh()
 $exitCode = $process.ExitCode
 Write-Host ("Process exited with code {0}" -f $exitCode)
 if ($exitCode -ne 0) {
+    if (Test-Path -LiteralPath $tracePath) {
+        Write-Host "Hive trace for failed process:"
+        Get-Content -LiteralPath $tracePath | ForEach-Object { Write-Host $_ }
+    }
     Write-Error ("FAILED: {0} {1} returned exit code {2}" -f $Mode, $Action, $exitCode)
     exit $exitCode
 }
