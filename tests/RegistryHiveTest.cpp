@@ -98,8 +98,10 @@ int wmain(int argc, wchar_t** argv)
 #else
     const wchar_t* arch = L"x86";
 #endif
+    // The logical key path is deliberately identical in x86 and x64.
+    // The DLL must keep their default registry views separate internally.
     const std::wstring suffix = std::wstring(L"VirtHookRegression\\") +
-        testId + L"\\" + arch + L"\\Deep\\Nested";
+        testId + L"\\Deep\\Nested";
     const std::wstring hkcuPath = std::wstring(L"Software\\") + suffix;
     const std::wstring hklmPath = std::wstring(L"Software\\") + suffix;
     const std::wstring expected = std::wstring(L"persisted-from-") +
