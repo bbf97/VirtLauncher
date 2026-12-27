@@ -116,16 +116,44 @@ public:
 
     static std::wstring GetDefaultHivePath() {
         wchar_t exePath[MAX_PATH * 4] = {};
-        DWORD n = GetModuleFileNameW(NULL, exePath, (DWORD)(sizeof(exePath) / sizeof(exePath[0])));
+        DWORD n = GetModuleFileNameW(NULL, exePath,
+            (DWORD)(sizeof(exePath) / sizeof(exePath[0])));
         if (!n || n >= sizeof(exePath) / sizeof(exePath[0])) return L"";
-        std::wstring path(exePath, n);
-        size_t slash = path.find_last_of(L"\\/");
-        size_t dot = path.find_last_of(L'.');
-        if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash))
-            path += L".hiv";
-        else
-            path.replace(dot, std::wstring::npos, L".hiv");
-        return path;
+
+        std::wstring exe(exePath, n);
+        size_t slash = exe.find_last_of(L"\\/");
+        size_t dot = exe.find_last_of(L'.');
+        std::wstring fileName = (slash == std::wstring::npos)
+            ? exe : exe.substr(slash + 1);
+        size_t fileDot = fileName.find_last_of(L'.');
+        if (fileDot != std::wstring::npos)
+            fileName.resize(fileDot);
+        fileName += L".hiv";
+
+        // Prefer a sidecar hive beside the executable when that directory is
+        // writable (portable applications). Standard users often cannot write
+        // under Program Files, so fall back to a per-user LocalAppData folder.
+        std::wstring exeDir = (slash == std::wstring::npos)
+            ? L"." : exe.substr(0, slash + 1);
+        wchar_t probe[MAX_PATH] = {};
+        if (GetTempFileNameW(exeDir.c_str(), L"vhk", 0, probe)) {
+            DeleteFileW(probe);
+            return exeDir + fileName;
+        }
+
+        wchar_t localAppData[MAX_PATH * 4] = {};
+        DWORD localLen = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData,
+            (DWORD)(sizeof(localAppData) / sizeof(localAppData[0])));
+        if (localLen && localLen < sizeof(localAppData) / sizeof(localAppData[0])) {
+            std::wstring userDir = std::wstring(localAppData, localLen) + L"\\VirtHook";
+            if (!CreateDirectoryW(userDir.c_str(), NULL) ||
+                GetLastError() == ERROR_ALREADY_EXISTS)
+                return userDir + L"\\" + fileName;
+        }
+
+        // Last resort: preserve the sidecar choice. Initialization will report
+        // the concrete access/path error if neither location is writable.
+        return exeDir + fileName;
     }
 
     static std::wstring GetCurrentUserSid() {
