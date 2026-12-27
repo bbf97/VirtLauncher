@@ -49,7 +49,7 @@ public:
                     const std::wstring& requestedMode) {
         if (IsReady()) return true;
         hivePath_ = hivePath;
-        if (hivePath_.empty() || userSid.empty()) {
+        if (hivePath_.empty()) {
             lastError_ = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -59,11 +59,15 @@ public:
             mode[i] = (WCHAR)towlower(mode[i]);
 
         if (mode.empty() || mode == L"auto") {
-            if (IsElevated() && TryMount(userSid)) return true;
+            if (!userSid.empty() && IsElevated() && TryMount(userSid)) return true;
             return TryAppKey();
         }
         if (mode == L"appkey") return TryAppKey();
         if (mode == L"mount") {
+            if (userSid.empty()) {
+                lastError_ = ERROR_INVALID_PARAMETER;
+                return false;
+            }
             if (TryMount(userSid)) return true;
             return false;
         }
