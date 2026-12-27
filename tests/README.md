@@ -1,6 +1,6 @@
 # Registry hive regression tests
 
-These tests load `VirtHook.dll` directly into a small test process. This simulates the important part of the proxy-DLL workflow: the DLL is already loaded before the application accesses the registry. The test deliberately does not use `VirtLauncher.exe`. The x86 and x64 builds access the same logical registry path in the same `.hiv`; the DLL stores their default views under separate internal branches.
+These tests load `VirtHook.dll` directly into a small test process. This simulates the important part of the proxy-DLL workflow: the DLL is already loaded before the application accesses the registry. The test deliberately does not use `VirtLauncher.exe`. The x86 and x64 builds access the same logical registry path in the same `.hiv`; the DLL keeps HKCU\\Software shared and separates the default HKLM\\Software views by architecture.
 
 ## Build
 
