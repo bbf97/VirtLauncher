@@ -7,7 +7,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <sddl.h>
 #include <string>
 #include <wchar.h>
 #include <wctype.h>
@@ -126,7 +125,6 @@ public:
 
         std::wstring exe(exePath, n);
         size_t slash = exe.find_last_of(L"\\/");
-        size_t dot = exe.find_last_of(L'.');
         std::wstring fileName = (slash == std::wstring::npos)
             ? exe : exe.substr(slash + 1);
         size_t fileDot = fileName.find_last_of(L'.');
