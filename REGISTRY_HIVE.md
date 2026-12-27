@@ -15,10 +15,16 @@ The hive layout is:
 
 ```
 .hiv
-├── HKEY_CURRENT_USER
-│   └── Software
-└── HKEY_LOCAL_MACHINE
-    └── Software
+├── __VirtHookView32
+│   ├── HKEY_CURRENT_USER
+│   │   └── Software
+│   └── HKEY_LOCAL_MACHINE
+│       └── Software
+└── __VirtHookView64
+    ├── HKEY_CURRENT_USER
+    │   └── Software
+    └── HKEY_LOCAL_MACHINE
+        └── Software
 ```
 
 ## Modes
