@@ -40,7 +40,7 @@ APPKEY does not require mounting a hive under HKU/HKLM and does not require the 
 
 By default the DLL uses the target executable's directory with the executable extension changed to `.hiv` when that directory is writable. If it is not writable (for example, under Program Files), it falls back to `%LOCALAPPDATA%\VirtHook\<program>_<path-hash>.hiv`.
 
-Set `VIRTHOOK_HIVE` to override the path. Set `VIRTHOOK_HIVE_MODE` to `auto`, `appkey`, or `mount`.
+Set `VIRTHOOK_HIVE` to override the path. Set `VIRTHOOK_HIVE_MODE` to `auto`, `appkey`, or `mount`. Set `VIRTHOOK_HIVE_TRACE` to a writable log-file path to enable diagnostic tracing; leave it unset for normal operation.
 
 ## Saving and lifecycle
 
