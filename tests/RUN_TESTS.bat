@@ -17,6 +17,11 @@ if not exist "%BIN%\RegistryHiveTest64.exe" (
     exit /b 1
 )
 
+if not exist "%HOOK%\\VirtHook64.dll" (
+    echo ERROR: VirtHook64.dll is missing from the build directory.
+    exit /b 1
+)
+
 set "TEST_ID=VHK_%RANDOM%_%RANDOM%_%RANDOM%"
 echo Test ID: %TEST_ID%
 echo.
