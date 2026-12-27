@@ -1605,7 +1605,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
             (sub.size() == kSoftware.size() || sub[kSoftware.size()] == L'\\')) {
             std::wstring suffix = L"\\HKEY_CURRENT_USER" + logical.substr(n);
             if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-            virt = g_VirtNtBase + suffix;
+            virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
             return true;
         }
         return false;
@@ -1622,7 +1622,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
                     L"\\HKEY_CURRENT_USER\\Software\\Classes" +
                     logical.substr(n);
                 if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-                virt = g_VirtNtBase + suffix;
+                virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
                 return true;
             }
         }
