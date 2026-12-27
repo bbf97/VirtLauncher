@@ -47,6 +47,10 @@ public:
                     const std::wstring& userSid,
                     const std::wstring& requestedMode) {
         if (IsReady()) return true;
+        if (hivePath.empty()) {
+            lastError_ = ERROR_INVALID_PARAMETER;
+            return false;
+        }
         wchar_t fullPath[MAX_PATH * 4] = {};
         DWORD fullLength = GetFullPathNameW(hivePath.c_str(),
             (DWORD)(sizeof(fullPath) / sizeof(fullPath[0])), fullPath, NULL);
