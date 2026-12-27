@@ -12,14 +12,16 @@ if not exist "%HOOK%\VirtHook32.dll" (
     echo ERROR: Build VirtHook32.dll and VirtHook64.dll first with the repository BUILD.bat.
     exit /b 1
 )
+if not exist "%BIN%\RegistryHiveTest64.exe" (
+    echo ERROR: x64 test executable is missing.
+    exit /b 1
+)
 
 set "TEST_ID=VHK_%RANDOM%_%RANDOM%_%RANDOM%"
 echo Test ID: %TEST_ID%
 echo.
 
-call :run_arch 32
-if errorlevel 1 exit /b 1
-call :run_arch 64
+call :run_appkey
 if errorlevel 1 exit /b 1
 
 echo.
@@ -28,56 +30,53 @@ call :check_real
 if errorlevel 1 exit /b 1
 
 echo.
-echo ALL APPKEY TESTS PASSED.
+echo APPKEY TESTS PASSED.
 net session >nul 2>&1
 if errorlevel 1 (
-    echo MOUNT tests skipped: run this script elevated to test the administrator MOUNT mode.
+    echo MOUNT tests skipped: run this script elevated to test administrator MOUNT mode.
     exit /b 0
 )
 
 echo.
 echo Running explicit MOUNT tests as administrator...
-call :run_mount 32
+call :run_mount
 if errorlevel 1 exit /b 1
-call :run_mount 64
+call :check_real
 if errorlevel 1 exit /b 1
+
 echo.
 echo ALL APPKEY AND MOUNT TESTS PASSED.
 exit /b 0
 
-:run_arch
-set "ARCH=%~1"
-if "%ARCH%"=="32" (
-    set "EXE=%BIN%\RegistryHiveTest32.exe"
-    set "DLL=%HOOK%\VirtHook32.dll"
-) else (
-    set "EXE=%BIN%\RegistryHiveTest64.exe"
-    set "DLL=%HOOK%\VirtHook64.dll"
-)
-set "HIVE=%TEMP%\VirtHook_%TEST_ID%_x%ARCH%_appkey.hiv"
-echo [x%ARCH%] APPKEY write...
-"%EXE%" "%DLL%" "%HIVE%" appkey write "%TEST_ID%"
+:run_appkey
+set "HIVE=%TEMP%\VirtHook_%TEST_ID%_shared_appkey.hiv"
+echo [APPKEY] x86 writes its logical HKCU/HKLM Software keys...
+"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey write "%TEST_ID%"
 if errorlevel 1 exit /b 1
-echo [x%ARCH%] APPKEY verify after process restart...
-"%EXE%" "%DLL%" "%HIVE%" appkey verify "%TEST_ID%"
+echo [APPKEY] x64 writes the SAME logical key path...
+"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey write "%TEST_ID%"
+if errorlevel 1 exit /b 1
+echo [APPKEY] x86 verifies its data after both processes exited...
+"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey verify "%TEST_ID%"
+if errorlevel 1 exit /b 1
+echo [APPKEY] x64 verifies its data...
+"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey verify "%TEST_ID%"
 if errorlevel 1 exit /b 1
 exit /b 0
 
 :run_mount
-set "ARCH=%~1"
-if "%ARCH%"=="32" (
-    set "EXE=%BIN%\RegistryHiveTest32.exe"
-    set "DLL=%HOOK%\VirtHook32.dll"
-) else (
-    set "EXE=%BIN%\RegistryHiveTest64.exe"
-    set "DLL=%HOOK%\VirtHook64.dll"
-)
-set "HIVE=%TEMP%\VirtHook_%TEST_ID%_x%ARCH%_mount.hiv"
-echo [x%ARCH%] MOUNT write...
-"%EXE%" "%DLL%" "%HIVE%" mount write "%TEST_ID%"
+set "HIVE=%TEMP%\VirtHook_%TEST_ID%_shared_mount.hiv"
+echo [MOUNT] x86 writes...
+"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount write "%TEST_ID%"
 if errorlevel 1 exit /b 1
-echo [x%ARCH%] MOUNT verify after process restart...
-"%EXE%" "%DLL%" "%HIVE%" mount verify "%TEST_ID%"
+echo [MOUNT] x64 writes the SAME logical key path...
+"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount write "%TEST_ID%"
+if errorlevel 1 exit /b 1
+echo [MOUNT] x86 verifies its data...
+"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount verify "%TEST_ID%"
+if errorlevel 1 exit /b 1
+echo [MOUNT] x64 verifies its data...
+"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount verify "%TEST_ID%"
 if errorlevel 1 exit /b 1
 exit /b 0
 
