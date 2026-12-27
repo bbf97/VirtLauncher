@@ -288,8 +288,8 @@ private:
     }
 
     bool TryMount(const std::wstring& userSid) {
-        if (!EnablePrivilege(SE_RESTORE_NAME) ||
-            !EnablePrivilege(SE_BACKUP_NAME))
+        if (!EnablePrivilege(L"SeRestorePrivilege") ||
+            !EnablePrivilege(L"SeBackupPrivilege"))
             return false;
 
         wchar_t hashText[32] = {};
