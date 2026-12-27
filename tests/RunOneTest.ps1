@@ -9,6 +9,9 @@ param(
 )
 
 $arguments = '"' + $Dll + '" "' + $Hive + '" ' + $Mode + ' ' + $Action + ' ' + $TestId
+$tracePath = $Hive + ".trace"
+$env:VIRTHOOK_HIVE_TRACE = $tracePath
+Remove-Item -LiteralPath $tracePath -Force -ErrorAction SilentlyContinue
 Write-Host ("Starting {0} {1}: {2}" -f $Mode, $Action, $Exe)
 
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -27,6 +30,10 @@ if (-not $process.Start()) {
 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
     Write-Error ("TIMEOUT: {0} {1} did not exit within {2}s (PID {3})" -f $Mode, $Action, $TimeoutSeconds, $process.Id)
     try { $process.Kill() } catch {}
+    if (Test-Path -LiteralPath $tracePath) {
+        Write-Host "Hive trace before timeout:"
+        Get-Content -LiteralPath $tracePath | ForEach-Object { Write-Host $_ }
+    }
     exit 124
 }
 
