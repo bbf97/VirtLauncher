@@ -2793,7 +2793,10 @@ static NTSTATUS DoVirtOpen(
     ULONG                 CreateOptions,
     PULONG                Disposition)
 {
+    VirtHookHiveManager::Trace(isCreate ? L"DoVirtOpen: create enter" :
+                                          L"DoVirtOpen: open enter");
     std::wstring fullPath = GetFullNtPath(OrigOA, true);
+    VirtHookHiveManager::Trace(L"DoVirtOpen: logical path resolved");
     std::wstring virtPath;
 
     if (!LogicalToVirtual(fullPath, virtPath)) {
@@ -2803,6 +2806,7 @@ static NTSTATUS DoVirtOpen(
         return VL_STATUS_OBJECT_NOT_FOUND;
     }
 
+    VirtHookHiveManager::Trace(L"DoVirtOpen: LogicalToVirtual succeeded");
     VL_DBG(L"DoVirtOpen: fullPath=%s  isCreate=%d", fullPath.c_str(), (int)isCreate);
 
     VL_UNICODE_STRING realUs; MakeUStr(&realUs, fullPath);
@@ -2820,8 +2824,11 @@ static NTSTATUS DoVirtOpen(
         // fresh and sets Disposition correctly.
         {
             size_t lastSlash = virtPath.rfind(L'\\');
-            if (lastSlash != std::wstring::npos)
+            if (lastSlash != std::wstring::npos) {
+                VirtHookHiveManager::Trace(L"DoVirtOpen: EnsureVirtualPath begin");
                 EnsureVirtualPath(virtPath.substr(0, lastSlash));
+                VirtHookHiveManager::Trace(L"DoVirtOpen: EnsureVirtualPath returned");
+            }
         }
         VL_UNICODE_STRING vus; MakeUStr(&vus, virtPath);
         VL_OBJECT_ATTRIBUTES voa; MakeOA(&voa, &vus,
