@@ -162,8 +162,9 @@ public:
             (DWORD)(sizeof(localAppData) / sizeof(localAppData[0])));
         if (localLen && localLen < sizeof(localAppData) / sizeof(localAppData[0])) {
             std::wstring userDir = std::wstring(localAppData, localLen) + L"\\VirtHook";
-            if (!CreateDirectoryW(userDir.c_str(), NULL) ||
-                GetLastError() == ERROR_ALREADY_EXISTS) {
+            BOOL dirCreated = CreateDirectoryW(userDir.c_str(), NULL);
+            DWORD dirError = dirCreated ? ERROR_SUCCESS : GetLastError();
+            if (dirCreated || dirError == ERROR_ALREADY_EXISTS) {
                 wchar_t hashText[32] = {};
                 _snwprintf(hashText, 31, L"%016I64X", HashPath(exe));
                 hashText[31] = L'\\0';
