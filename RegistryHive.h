@@ -163,10 +163,16 @@ private:
         const char marker[] = "VirtLauncher hive snapshot ready";
         DWORD written = 0;
         BOOL ok = WriteFile(h, marker, sizeof(marker) - 1, &written, NULL);
-        FlushFileBuffers(h);
+        DWORD writeError = ok ? ERROR_SUCCESS : GetLastError();
+        BOOL flushed = FlushFileBuffers(h);
+        DWORD flushError = flushed ? ERROR_SUCCESS : GetLastError();
         CloseHandle(h);
         if (!ok || written != sizeof(marker) - 1) {
-            lastError_ = GetLastError();
+            lastError_ = writeError ? writeError : ERROR_WRITE_FAULT;
+            return false;
+        }
+        if (!flushed) {
+            lastError_ = flushError ? flushError : ERROR_WRITE_FAULT;
             return false;
         }
         return true;
