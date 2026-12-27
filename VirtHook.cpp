@@ -4901,20 +4901,32 @@ static NTSTATUS NTAPI Hook_NtDeleteKey(HANDLE KeyHandle)
                 //
                 // Fix: reverse-map the virtual store path back to the real
                 // logical NT path before calling the mirror helper.
-                // Mapping rule: VirtNtBase\HKEY_USERS\<rest>
-                //               -> \REGISTRY\USER\<rest>
+                // Reverse-map virtual Classes paths before mirroring.
+                // Per-user HKCR lives in HKCU\Software\Classes in this hive;
+                // its real NT backing path is HKU\<SID>_Classes.
                 {
                     std::wstring mirrorLogPath = resolvedPath;
-                    const std::wstring virtHkuPrefix = g_VirtNtBase + L"\\HKEY_USERS";
-                    if (StartsWithI(resolvedPath, virtHkuPrefix) &&
-                        resolvedPath.size() > virtHkuPrefix.size() &&
-                        resolvedPath[virtHkuPrefix.size()] == L'\\')
+                    const std::wstring virtUserClasses =
+                        g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
+                    const std::wstring virtMachineClasses =
+                        g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE\\Software\\Classes";
+                    if (StartsWithI(resolvedPath, virtUserClasses) &&
+                        resolvedPath.size() > virtUserClasses.size() &&
+                        resolvedPath[virtUserClasses.size()] == L'\\')
                     {
-                        mirrorLogPath = L"\\REGISTRY\\USER" +
-                                        resolvedPath.substr(virtHkuPrefix.size());
+                        mirrorLogPath = g_RealNtBase + L"_Classes" +
+                                        resolvedPath.substr(virtUserClasses.size());
+                    }
+                    else if (StartsWithI(resolvedPath, virtMachineClasses) &&
+                             resolvedPath.size() > virtMachineClasses.size() &&
+                             resolvedPath[virtMachineClasses.size()] == L'\\')
+                    {
+                        mirrorLogPath = L"\\REGISTRY\\MACHINE\\SOFTWARE\\Classes" +
+                                        resolvedPath.substr(virtMachineClasses.size());
+                    }
+                    if (mirrorLogPath != resolvedPath)
                         VL_DBG(L"Hook_NtDeleteKey: untracked CaseB reverse-mapped"
                                L" mirror logPath=%s", mirrorLogPath.c_str());
-                    }
                     RegTombstoneHkcrMirror(mirrorLogPath);
                 }
                 return VL_STATUS_SUCCESS;
