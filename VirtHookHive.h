@@ -47,7 +47,12 @@ public:
                     const std::wstring& userSid,
                     const std::wstring& requestedMode) {
         if (IsReady()) return true;
-        hivePath_ = hivePath;
+        wchar_t fullPath[MAX_PATH * 4] = {};
+        DWORD fullLength = GetFullPathNameW(hivePath.c_str(),
+            (DWORD)(sizeof(fullPath) / sizeof(fullPath[0])), fullPath, NULL);
+        hivePath_ = (fullLength > 0 &&
+                     fullLength < sizeof(fullPath) / sizeof(fullPath[0]))
+            ? std::wstring(fullPath, fullLength) : hivePath;
         if (hivePath_.empty()) {
             lastError_ = ERROR_INVALID_PARAMETER;
             return false;
@@ -149,8 +154,16 @@ public:
         if (localLen && localLen < sizeof(localAppData) / sizeof(localAppData[0])) {
             std::wstring userDir = std::wstring(localAppData, localLen) + L"\\VirtHook";
             if (!CreateDirectoryW(userDir.c_str(), NULL) ||
-                GetLastError() == ERROR_ALREADY_EXISTS)
-                return userDir + L"\\" + fileName;
+                GetLastError() == ERROR_ALREADY_EXISTS) {
+                wchar_t hashText[32] = {};
+                _snwprintf(hashText, 31, L"%016I64X", HashPath(exe));
+                hashText[31] = L'\\0';
+                std::wstring uniqueName = fileName;
+                size_t ext = uniqueName.find_last_of(L'.');
+                uniqueName.insert(ext == std::wstring::npos ? uniqueName.size() : ext,
+                                  std::wstring(L"_") + hashText);
+                return userDir + L"\\" + uniqueName;
+            }
         }
 
         // Last resort: preserve the sidecar choice. Initialization will report
