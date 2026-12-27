@@ -570,8 +570,11 @@ int wmain(int argc, wchar_t* argv[]) {
     bool hiveMode = !registryHiveFile.empty();
     if (hiveMode) {
         wchar_t absHive[MAX_PATH] = {};
-        if (!GetFullPathNameW(registryHiveFile.c_str(), MAX_PATH, absHive, NULL)) {
-            wprintf(L"Error: Cannot resolve hive path (code %u).\n", GetLastError());
+        DWORD hivePathLength = GetFullPathNameW(registryHiveFile.c_str(),
+                                                MAX_PATH, absHive, NULL);
+        if (!hivePathLength || hivePathLength >= MAX_PATH) {
+            wprintf(L"Error: Cannot resolve hive path or path is too long (code %u).\n",
+                    GetLastError());
             return 1;
         }
         std::wstring sid = GetCurrentUserSid();
