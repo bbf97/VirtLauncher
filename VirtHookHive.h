@@ -402,17 +402,29 @@ private:
         }
 
         wchar_t hashText[32] = {};
+        wchar_t userHashText[32] = {};
         _snwprintf(hashText, 31, L"%016I64X", HashPath(hivePath_));
+        _snwprintf(userHashText, 31, L"%016I64X", HashPath(userSid));
         hashText[31] = L'\0';
-        mountSubKey_ = userSid + L"\\VirtHook_" + hashText;
+        userHashText[31] = L'\0';
+
+        // RegLoadKey's target is a direct child of HKEY_USERS. Keep the
+        // current-user SID in the name hash rather than nesting the mount
+        // below HKU\\<SID>.
+        mountSubKey_ = std::wstring(L"VirtHook_") + hashText +
+                       L"_" + userHashText;
 
         Trace(L"TryMount: calling RegLoadKeyW");
         LONG rc = RegLoadKeyW(HKEY_USERS, mountSubKey_.c_str(), hivePath_.c_str());
-        Trace(L"TryMount: RegLoadKeyW returned");
         if (rc != ERROR_SUCCESS) {
+            wchar_t errorText[128] = {};
+            _snwprintf(errorText, 127, L"TryMount: RegLoadKeyW failed rc=%lu",
+                       (unsigned long)rc);
+            Trace(errorText);
             lastError_ = (DWORD)rc;
             return false;
         }
+        Trace(L"TryMount: RegLoadKeyW succeeded");
 
         Trace(L"TryMount: opening mounted hive root");
         HKEY root = NULL;
