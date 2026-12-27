@@ -292,6 +292,36 @@ private:
             !EnablePrivilege(L"SeBackupPrivilege"))
             return false;
 
+        // RegLoadKey requires a valid hive file. Create a new empty hive
+        // through APPKEY first when the caller supplied a new .hiv path.
+        DWORD attributes = GetFileAttributesW(hivePath_.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            DWORD pathError = GetLastError();
+            if (pathError != ERROR_FILE_NOT_FOUND &&
+                pathError != ERROR_PATH_NOT_FOUND) {
+                lastError_ = pathError;
+                return false;
+            }
+
+            HKEY seedRoot = NULL;
+            LONG seedRc = RegLoadAppKeyW(hivePath_.c_str(), &seedRoot,
+                                         KEY_ALL_ACCESS, 0, 0);
+            if (seedRc != ERROR_SUCCESS) {
+                lastError_ = (DWORD)seedRc;
+                return false;
+            }
+            LONG flushRc = RegFlushKey(seedRoot);
+            LONG closeRc = RegCloseKey(seedRoot);
+            if (flushRc != ERROR_SUCCESS) {
+                lastError_ = (DWORD)flushRc;
+                return false;
+            }
+            if (closeRc != ERROR_SUCCESS) {
+                lastError_ = (DWORD)closeRc;
+                return false;
+            }
+        }
+
         wchar_t hashText[32] = {};
         _snwprintf(hashText, 31, L"%016I64X", HashPath(hivePath_));
         hashText[31] = L'\0';
