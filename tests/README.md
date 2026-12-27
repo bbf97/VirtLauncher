@@ -31,3 +31,6 @@ The test executable sets these environment variables before loading the DLL:
 ## Important
 
 These tests cover the default architecture view (32-bit process versus 64-bit process). Explicit cross-view requests using `KEY_WOW64_32KEY` / `KEY_WOW64_64KEY` are not yet separately virtualized and need a dedicated follow-up test. These are runtime regression tests, not proof of successful execution on every Windows version. Record the Windows build, process elevation, architecture, and test output when reporting results.
+
+
+The Windows CI also creates a temporary standard Windows user and runs the APPKEY suite under that non-administrator token. The elevated test suite separately exercises MOUNT when the runner has the required privileges.
