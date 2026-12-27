@@ -17,32 +17,40 @@ set "HKCU_KEY=HKCU\Software\%TAG%"
 set "HKLM_KEY=HKLM\Software\%TAG%"
 
 echo [1/6] Write HKCU through 32-bit launcher...
-"%LAUNCHER32%" --registry-hive "%HIVE%" --exec "%REG32%" add "%HKCU_KEY%" /v Persist /t REG_SZ /d From32Bit /f
+"%LAUNCHER32%" --registry-hive "%HIVE%" --exec "%REG32%" add "%HKCU_KEY%" /v Persist /t REG_SZ /d From32Bit /f /reg:32
 if errorlevel 1 goto :fail
 
 echo [2/6] Read HKCU through 64-bit launcher (same hive file)...
-"%LAUNCHER64%" --registry-hive "%HIVE%" --exec "%REG64%" query "%HKCU_KEY%" /v Persist
+"%LAUNCHER64%" --registry-hive "%HIVE%" --exec "%REG64%" query "%HKCU_KEY%" /v Persist /reg:32
 if errorlevel 1 goto :fail
 
 echo [3/6] Write HKLM through 64-bit launcher...
-"%LAUNCHER64%" --registry-hive "%HIVE%" --exec "%REG64%" add "%HKLM_KEY%" /v Persist /t REG_SZ /d From64Bit /f
+"%LAUNCHER64%" --registry-hive "%HIVE%" --exec "%REG64%" add "%HKLM_KEY%" /v Persist /t REG_SZ /d From64Bit /f /reg:64
 if errorlevel 1 goto :fail
 
 echo [4/6] Read HKLM through 32-bit launcher...
-"%LAUNCHER32%" --registry-hive "%HIVE%" --exec "%REG32%" query "%HKLM_KEY%" /v Persist
+"%LAUNCHER32%" --registry-hive "%HIVE%" --exec "%REG32%" query "%HKLM_KEY%" /v Persist /reg:64
 if errorlevel 1 goto :fail
 
-echo [5/6] Verify virtual data did not leak into the real HKCU/HKLM trees...
-"%REG64%" query "%HKCU_KEY%" /v Persist >nul 2>&1
+echo [5/6] Verify Software writes stayed virtual and an out-of-scope path stayed real...
+"%REG64%" query "%HKCU_KEY%" /v Persist /reg:32 >nul 2>&1
 if not errorlevel 1 (
-    echo ERROR: HKCU test value leaked into the real registry.
+    echo ERROR: HKCU Software test value leaked into the real registry.
     goto :fail
 )
-"%REG64%" query "%HKLM_KEY%" /v Persist >nul 2>&1
+"%REG64%" query "%HKLM_KEY%" /v Persist /reg:64 >nul 2>&1
 if not errorlevel 1 (
-    echo ERROR: HKLM test value leaked into the real registry.
+    echo ERROR: HKLM Software test value leaked into the real registry.
     goto :fail
 )
+"%LAUNCHER64%" --registry-hive "%HIVE%" --exec "%REG64%" add "HKCU\Environment" /v "%TAG%" /t REG_SZ /d RealOnly /f
+if errorlevel 1 goto :fail
+"%REG64%" query "HKCU\Environment" /v "%TAG%" >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Out-of-scope HKCU Environment path was incorrectly virtualized.
+    goto :fail
+)
+"%REG64%" delete "HKCU\Environment" /v "%TAG%" /f >nul 2>&1
 
 echo [6/6] PASS. Hive file: "%HIVE%"
 echo Test keys used: %HKCU_KEY% and %HKLM_KEY%
