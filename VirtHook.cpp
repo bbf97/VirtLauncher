@@ -78,6 +78,7 @@
 
 #include <windows.h>
 #include <detours.h>
+#include "VirtHookHive.h"
 
 #include <string>
 #include <vector>
@@ -828,6 +829,14 @@ static std::wstring g_RealNtBase;
 // virtual store key is nested inside HKCU.
 static std::wstring g_HkcuNtBase;
 
+static VirtHookHiveManager g_HiveManager;
+static bool g_UseManagedHive = false;
+static std::wstring g_HivePath;
+static std::wstring g_HiveModeRequested;
+static std::wstring g_CurrentUserSid;
+static INIT_ONCE g_HiveInitOnce = INIT_ONCE_STATIC_INIT;
+static volatile LONG g_HiveInitError = 0;
+
 // FS redirections from --config INI: vector of (nt_from_prefix, nt_to_prefix).
 // Checked first; takes precedence over g_FsDirNtBase catch-all below.
 static std::vector< std::pair<std::wstring,std::wstring> > g_FsRedirects;
@@ -1005,6 +1014,54 @@ static inline void MakeOA(VL_OBJECT_ATTRIBUTES* oa,
     oa->Attributes               = attrs;
     oa->SecurityDescriptor       = NULL;
     oa->SecurityQualityOfService = NULL;
+
+    // APPKEY hives are reachable only through their returned root handle.
+    if (g_HiveManager.IsAppKey() && name && name->Buffer &&
+        name->Length >= g_VirtNtBase.size() * sizeof(WCHAR) &&
+        _wcsnicmp(name->Buffer, g_VirtNtBase.c_str(), g_VirtNtBase.size()) == 0)
+    {
+        size_t offset = g_VirtNtBase.size();
+        size_t chars = name->Length / sizeof(WCHAR);
+        if (chars > offset && name->Buffer[offset] == L'\\') ++offset;
+        name->Buffer += offset;
+        name->Length = (USHORT)((chars - offset) * sizeof(WCHAR));
+        name->MaximumLength = name->Length + sizeof(WCHAR);
+        oa->RootDirectory = (HANDLE)g_HiveManager.GetRoot();
+    }
+}
+
+static BOOL CALLBACK VirtHookHiveInitCallback(PINIT_ONCE, PVOID, PVOID*)
+{
+    bool wasReentrant = IsReentrant();
+    SetReentrant(true);
+    bool ok = g_HiveManager.Initialize(g_HivePath, g_CurrentUserSid,
+                                       g_HiveModeRequested);
+    if (ok) {
+        g_VirtNtBase = g_HiveManager.GetNtBase();
+        g_RealNtBase = g_HkcuNtBase;
+        InterlockedExchange(&g_HiveInitError, 0);
+        VL_DBG(L"Hive initialized: mode=%s path=%s base=%s",
+               g_HiveManager.IsAppKey() ? L"APPKEY" : L"MOUNT",
+               g_HivePath.c_str(), g_VirtNtBase.c_str());
+    } else {
+        DWORD error = g_HiveManager.LastError();
+        InterlockedExchange(&g_HiveInitError,
+                            (LONG)(error ? error : ERROR_GEN_FAILURE));
+        VL_DBG(L"Hive initialization failed: error=%u path=%s",
+               error, g_HivePath.c_str());
+    }
+    SetReentrant(wasReentrant);
+    return ok ? TRUE : FALSE;
+}
+
+static bool EnsureHiveInitialized()
+{
+    if (!g_UseManagedHive) return true;
+    if (g_HiveManager.IsReady()) return true;
+    if (!InitOnceExecuteOnce(&g_HiveInitOnce, VirtHookHiveInitCallback,
+                             NULL, NULL))
+        return false;
+    return g_HiveManager.IsReady();
 }
 
 // ============================================================
@@ -1464,20 +1521,22 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
     if (StartsWithI(logical, kMachineSoftware)) {
         size_t n = kMachineSoftware.size();
         if (logical.size() > n && logical[n] != L'\\') return false;
-        virt = g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE\\Software" +
-               logical.substr(n);
+        std::wstring suffix = L"\\HKEY_LOCAL_MACHINE\\Software" + logical.substr(n);
+        if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
+        virt = g_VirtNtBase + suffix;
         return true;
     }
 
     if (!g_HkcuNtBase.empty() && StartsWithI(logical, g_HkcuNtBase)) {
         size_t n = g_HkcuNtBase.size();
         if (logical.size() <= n || logical[n] != L'\\') return false;
-
         std::wstring sub = logical.substr(n + 1);
         static const std::wstring kSoftware = L"Software";
         if (StartsWithI(sub, kSoftware) &&
             (sub.size() == kSoftware.size() || sub[kSoftware.size()] == L'\\')) {
-            virt = g_VirtNtBase + L"\\HKEY_CURRENT_USER" + logical.substr(n);
+            std::wstring suffix = L"\\HKEY_CURRENT_USER" + logical.substr(n);
+            if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
+            virt = g_VirtNtBase + suffix;
             return true;
         }
         return false;
@@ -1490,9 +1549,11 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
         if (StartsWithI(logical, classesRoot)) {
             size_t n = classesRoot.size();
             if (logical.size() > n && logical[n] == L'\\') {
-                virt = g_VirtNtBase +
-                       L"\\HKEY_CURRENT_USER\\Software\\Classes" +
-                       logical.substr(n);
+                std::wstring suffix =
+                    L"\\HKEY_CURRENT_USER\\Software\\Classes" +
+                    logical.substr(n);
+                if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
+                virt = g_VirtNtBase + suffix;
                 return true;
             }
         }
@@ -2462,7 +2523,8 @@ static void LoadConfig() {
                             _wcsicmp(buf, L"true") == 0 ||
                             _wcsicmp(buf, L"yes")  == 0);
 
-    // ---- Registry virtualisation (VIRTLAUNCHER_REG) ----
+    // ---- Registry virtualisation ----
+    // Legacy launcher mode remains compatible; proxy-DLL mode owns its .hiv.
     if (GetEnvironmentVariableW(L"VIRTLAUNCHER_REG", buf, 2047) > 0) {
         g_VirtNtBase = buf;
         size_t sl = g_VirtNtBase.rfind(L'\\');
@@ -2470,23 +2532,27 @@ static void LoadConfig() {
             g_RealNtBase = g_VirtNtBase.substr(0, sl);
         if (!g_VirtNtBase.empty() && !g_RealNtBase.empty())
             g_RegEnabled = true;
-
-        // Derive g_HkcuNtBase: the \Registry\User\<SID> portion of VirtNtBase.
-        // VirtNtBase is always under HKCU (the only non-admin-writable hive),
-        // so it always begins with \Registry\User\<SID>\<store-subkey...>.
-        // We strip everything from the 4th backslash onward to get the SID hive:
-        //   \Registry\User\S-1-5-21-...-1000\VirtLauncher\...
-        //   ^0       ^9   ^14               ^sidEnd
-        // If the VirtNtBase path is not under \Registry\User\ (unusual), the
-        // derivation is skipped and g_HkcuNtBase stays empty, which disables the
-        // HKCU-specific routing in LogicalToVirtual (HKLM and HKU still work).
         const std::wstring kRegUserPfx = L"\\Registry\\User\\";
         if (StartsWithI(g_VirtNtBase, kRegUserPfx)) {
             size_t sidEnd = g_VirtNtBase.find(L'\\', kRegUserPfx.size());
             if (sidEnd != std::wstring::npos)
                 g_HkcuNtBase = g_VirtNtBase.substr(0, sidEnd);
-            // else: VirtNtBase IS the user root itself (degenerate) – stay empty
         }
+    } else {
+        g_UseManagedHive = true;
+        if (GetEnvironmentVariableW(L"VIRTHOOK_HIVE", buf, 2047) > 0)
+            g_HivePath = buf;
+        else
+            g_HivePath = VirtHookHiveManager::GetDefaultHivePath();
+        g_HiveModeRequested = L"auto";
+        if (GetEnvironmentVariableW(L"VIRTHOOK_HIVE_MODE", buf, 2047) > 0)
+            g_HiveModeRequested = buf;
+        g_CurrentUserSid = VirtHookHiveManager::GetCurrentUserSid();
+        if (!g_CurrentUserSid.empty())
+            g_HkcuNtBase = L"\\Registry\\User\\" + g_CurrentUserSid;
+        g_RealNtBase = g_HkcuNtBase;
+        g_VirtNtBase = L"\\Registry\\VirtHookAppHive"; // synthetic path prefix
+        g_RegEnabled = !g_HivePath.empty() && !g_HkcuNtBase.empty();
     }
 
     // ---- FS redirect config file (VIRTLAUNCHER_FS, from --config) ----
@@ -9284,7 +9350,7 @@ static void InstallHooks() {
     // Pre-create the virtual root key and all ancestor components
     // BEFORE installing hooks, using raw (unhooked) function pointers.
     // ---------------------------------------------------------------
-    if (g_RegEnabled && Real_NtCreateKey && Real_NtClose) {
+    if (g_RegEnabled && Real_NtCreateKey && Real_NtClose && !g_UseManagedHive) {
         std::wstring path;
         const std::wstring& base = g_VirtNtBase;
         size_t start = 1;
