@@ -275,24 +275,44 @@ private:
     }
 
     bool EnablePrivilege(const wchar_t* name) {
+        Trace(L"EnablePrivilege: opening process token");
         HANDLE token = NULL;
         if (!OpenProcessToken(GetCurrentProcess(),
                               TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
             lastError_ = GetLastError();
+            Trace(L"EnablePrivilege: OpenProcessToken failed");
             return false;
         }
+        Trace(L"EnablePrivilege: process token opened");
+
         TOKEN_PRIVILEGES tp = {};
         tp.PrivilegeCount = 1;
-        if (!LookupPrivilegeValueW(NULL, name, &tp.Privileges[0].Luid)) {
-            lastError_ = GetLastError();
-            CloseHandle(token);
-            return false;
-        }
         tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+
+        // Avoid LookupPrivilegeValueW here. It goes through LSA/RPC and can
+        // stall when called from the registry interception path. These two
+        // privilege LUIDs are fixed by Windows.
+        if (_wcsicmp(name, L"SeBackupPrivilege") == 0) {
+            tp.Privileges[0].Luid.LowPart = SE_BACKUP_PRIVILEGE;
+            tp.Privileges[0].Luid.HighPart = 0;
+        } else if (_wcsicmp(name, L"SeRestorePrivilege") == 0) {
+            tp.Privileges[0].Luid.LowPart = SE_RESTORE_PRIVILEGE;
+            tp.Privileges[0].Luid.HighPart = 0;
+        } else {
+            if (!LookupPrivilegeValueW(NULL, name, &tp.Privileges[0].Luid)) {
+                lastError_ = GetLastError();
+                CloseHandle(token);
+                Trace(L"EnablePrivilege: LookupPrivilegeValueW failed");
+                return false;
+            }
+        }
+
+        Trace(L"EnablePrivilege: adjusting token privileges");
         SetLastError(ERROR_SUCCESS);
         BOOL ok = AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), NULL, NULL);
         DWORD error = GetLastError();
         CloseHandle(token);
+        Trace(L"EnablePrivilege: token adjustment returned");
         if (!ok || error == ERROR_NOT_ALL_ASSIGNED) {
             lastError_ = error ? error : ERROR_PRIVILEGE_NOT_HELD;
             return false;
