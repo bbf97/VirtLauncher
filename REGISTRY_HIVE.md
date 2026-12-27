@@ -1,45 +1,54 @@
-# Persistent registry hive mode
+# DLL-owned persistent registry hive
 
-This branch adds `--registry-hive <file.hiv>` to VirtLauncher.
+Registry virtualization is owned by `VirtHook.dll`. The target program loads the DLL as its proxy/side-loaded module; `VirtLauncher.exe` is not required to start the target or manage the hive.
 
 ## Scope
 
-The persistent mode stores registry changes in one native Windows hive file:
+Only these registry trees are virtualized:
+
 - `HKCU\Software\...`
 - `HKLM\Software\...`
 
-HKCR's per-user backing path (`HKU\<SID>_Classes`) is redirected into the hive's `HKCU\Software\Classes` tree. HKCR's machine backing path (`HKLM\Software\Classes`) is redirected into the hive's `HKLM\Software\Classes` tree. Other registry roots and paths remain real.
+The per-user backing path for HKCR (`HKU\<SID>_Classes`) is mapped to the hive's `HKEY_CURRENT_USER\Software\Classes` tree. The machine backing path (`HKLM\Software\Classes`) is already covered by `HKLM\Software`. Other roots and paths remain real.
 
-The existing `--registry [HivePath]` option is retained for compatibility, but the hook's routing logic is now Software-only.
+The hive layout is:
 
-## Usage
-
-Run from an elevated command prompt:
-
-```bat
-VirtLauncher64.exe --registry-hive "D:\Sandboxes\MyApp.hiv" --exec "C:\Path\MyApp.exe"
+```
+.hiv
+├── HKEY_CURRENT_USER
+│   └── Software
+└── HKEY_LOCAL_MACHINE
+    └── Software
 ```
 
-The file is created on first use. Changes are saved after the target process tree exits. Use the same `.hiv` file with either the 32-bit or 64-bit launcher; do not run both against the same file concurrently.
+## Modes
 
-## Lifecycle and recovery
+`VIRTHOOK_HIVE_MODE` accepts:
 
-- The launcher enables `SeRestorePrivilege` and `SeBackupPrivilege`.
-- The hive is mounted under `HKU\<current-SID>\VirtLauncher_<path-hash>`.
-- A named mutex serializes use of the same hive path across 32-bit and 64-bit launchers.
-- A Job Object tracks descendants. The launcher does not save/unload until the Job Object becomes signaled.
-- The Job Object uses `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so a launcher crash closes the job and terminates remaining job members rather than leaving them using an orphaned hive.
-- Saves are written to `.vl_tmp`; a `.vl_tmp.ready` marker allows recovery if the process is interrupted after a complete snapshot was produced.
+- `auto` (default): if the process is elevated, try MOUNT first; if the required privileges or mount operation are unavailable, fall back to APPKEY.
+- `appkey`: use `RegLoadAppKeyW`. This is the normal non-administrator mode and also works for administrators. The hive is private and all operations are relative to the root handle returned by Windows.
+- `mount`: use `RegLoadKeyW` under a dedicated `HKU\<SID>\VirtHook_<hash>` key. This requires `SeRestorePrivilege` and `SeBackupPrivilege`; the token must actually have those privileges.
 
-## Important limitations
+APPKEY does not require mounting a hive under HKU/HKLM and does not require the special restore/backup privileges. MOUNT is useful when a real HKU namespace mount is specifically needed. APPKEY is the fallback when an elevated process cannot mount.
 
-- Administrator elevation is required for native `RegLoadKeyW`, `RegSaveKeyW`, and `RegUnLoadKeyW` operations.
-- Applications that cannot be assigned to the launcher's Job Object are rejected in persistent mode. Nested Job support depends on Windows version and the host process's existing Job constraints.
-- Applications that deliberately use external brokers/services or launch work outside the inherited Job Object may access registry after the launcher believes the tree has ended. This is not a general-purpose OS sandbox.
-- A forced system shutdown or power loss can still lose writes that were not flushed to a completed snapshot.
-- The hive contains separate 32-bit and 64-bit registry views as Windows exposes them; applications may see different WOW64 views.
-- This feature does not virtualize files. Use the existing filesystem option separately if needed.
+## Hive file path
 
-## Smoke test
+By default the DLL uses the target executable's path with its extension changed to `.hiv` (for example, `MyProgram.exe` uses `MyProgram.hiv` in the same directory).
 
-`tests\registry_hive_smoke.bat` checks HKCU/HKLM Software write/read persistence across 32-bit and 64-bit launcher invocations, and verifies the test keys were not written into the real registry. Run it elevated with both launcher builds and their matching hook DLLs present.
+Set `VIRTHOOK_HIVE` to override the path. Set `VIRTHOOK_HIVE_MODE` to `auto`, `appkey`, or `mount`.
+
+## Saving and lifecycle
+
+The DLL loads the hive lazily on the first in-scope registry operation, outside `DllMain` and the loader lock. On orderly `ExitProcess`, it closes its tracked virtual registry handles, calls `RegFlushKey`, then closes the root handle. APPKEY is automatically unloaded by Windows when all handles to the hive are closed. MOUNT is explicitly unloaded when no other handles keep it busy.
+
+`RegFlushKey` is intentionally not called on every registry write: Microsoft documents that it is expensive and blocks modifications to the hive while flushing. Unexpected forced termination (for example, an external `TerminateProcess`) cannot run the DLL's orderly-exit hook; Windows still owns the hive backing file, but the last unflushed changes are not guaranteed.
+
+## 32-bit and 64-bit
+
+Build both `VirtHook32.dll` and `VirtHook64.dll`. Each must match the target process architecture. Both modes pass the target's WOW64 view flags through to the virtual key operations. Sharing one hive file between simultaneous x86/x64 processes is supported by the APPKEY Windows API contract; MOUNT mode is subject to Windows hive mount/file-sharing constraints. Validate the exact WOW64 view behavior on the Windows versions you support.
+
+## Important
+
+This feature virtualizes registry access only. It does not virtualize files. No launcher-side injection or launcher-owned hive session is required for the proxy-DLL workflow.
+
+The current implementation has not yet been built or runtime-tested on Windows. Treat this document as the intended behavior until the x86/x64 build and persistence tests pass.
