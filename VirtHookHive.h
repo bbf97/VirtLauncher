@@ -34,24 +34,23 @@ public:
             path, (DWORD)(sizeof(path) / sizeof(path[0])));
         if (!length || length >= sizeof(path) / sizeof(path[0])) return;
 
-        HANDLE file = CreateFileW(path, FILE_APPEND_DATA,
+        HANDLE file = CreateFileW(path, GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (file == INVALID_HANDLE_VALUE) return;
 
-        SYSTEMTIME now = {};
-        GetLocalTime(&now);
-        wchar_t line[1024] = {};
-        int chars = _snwprintf(line, 1023,
-            L"%02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
-            now.wHour, now.wMinute, now.wSecond, now.wMilliseconds,
-            GetCurrentProcessId(), GetCurrentThreadId(),
-            message ? message : L"");
-        line[1023] = L'\0';
-        if (chars > 0) {
+        SetFilePointer(file, 0, NULL, FILE_END);
+        char line[2048] = {};
+        int bytes = WideCharToMultiByte(CP_UTF8, 0,
+            message ? message : L"(null)", -1, line,
+            (int)sizeof(line) - 2, NULL, NULL);
+        if (bytes > 0) {
+            --bytes; // Exclude the terminating NUL.
+            line[bytes++] = '\r';
+            line[bytes++] = '\n';
             DWORD written = 0;
-            WriteFile(file, line, (DWORD)(wcslen(line) * sizeof(WCHAR)),
-                      &written, NULL);
+            WriteFile(file, line, (DWORD)bytes, &written, NULL);
+            FlushFileBuffers(file);
         }
         CloseHandle(file);
     }
