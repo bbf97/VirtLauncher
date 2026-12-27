@@ -15,7 +15,10 @@ if not exist "%DETOURS_PATH%\include\detours.h" (
 
 :: Locate vcvarsall.bat
 set "VCVARS="
-if exist "%VS100COMNTOOLS%..\..\VC\vcvarsall.bat" (
+if defined VSINSTALLDIR if exist "%VSINSTALLDIR%VC\Auxiliary\Build\vcvarsall.bat" (
+    set "VCVARS=%VSINSTALLDIR%VC\Auxiliary\Build\vcvarsall.bat"
+)
+if "%VCVARS%"=="" if exist "%VS100COMNTOOLS%..\..\VC\vcvarsall.bat" (
     set "VCVARS=%VS100COMNTOOLS%..\..\VC\vcvarsall.bat"
 )
 if "%VCVARS%"=="" (
