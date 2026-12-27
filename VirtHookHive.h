@@ -167,7 +167,7 @@ public:
             if (dirCreated || dirError == ERROR_ALREADY_EXISTS) {
                 wchar_t hashText[32] = {};
                 _snwprintf(hashText, 31, L"%016I64X", HashPath(exe));
-                hashText[31] = L'\\0';
+                hashText[31] = L'\0';
                 std::wstring uniqueName = fileName;
                 size_t ext = uniqueName.find_last_of(L'.');
                 uniqueName.insert(ext == std::wstring::npos ? uniqueName.size() : ext,
