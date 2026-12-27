@@ -16,6 +16,7 @@ if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     exit 124
 }
+$process.Refresh()
 if ($process.ExitCode -ne 0) {
     Write-Error ("FAILED: {0} {1} returned exit code {2}" -f $Mode, $Action, $process.ExitCode)
     exit $process.ExitCode
