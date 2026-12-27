@@ -52,7 +52,7 @@ static bool CheckTree(HKEY root, const std::wstring& path,
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc != 5) {
+    if (argc != 6) {
         std::wcerr << L"Usage: RegistryHiveTest.exe <VirtHook.dll> <hive.hiv> "
                       L"<appkey|mount|auto> <write|verify> <test-id>\n";
         return 2;
