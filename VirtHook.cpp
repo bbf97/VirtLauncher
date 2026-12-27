@@ -1528,6 +1528,15 @@ static std::wstring GetFullNtPath(PVL_OBJECT_ATTRIBUTES oa, bool isRegistry) {
 // The virtual store root (g_VirtNtBase) is always excluded to prevent
 // infinite recursion when our own internal NtOpenKey/NtCreateKey calls
 // (inside DoVirtOpen, EnsureVirtualPath, etc.) re-enter the hook.
+static std::wstring GetManagedHiveViewPrefix()
+{
+#ifdef _WIN64
+    return L"\\__VirtHookView64";
+#else
+    return L"\\__VirtHookView32";
+#endif
+}
+
 static bool IsLogicalPathInScope(const std::wstring& logical)
 {
     static const std::wstring machine = L"\\REGISTRY\\MACHINE\\SOFTWARE";
@@ -1583,7 +1592,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
         if (logical.size() > n && logical[n] != L'\\') return false;
         std::wstring suffix = L"\\HKEY_LOCAL_MACHINE\\Software" + logical.substr(n);
         if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-        virt = g_VirtNtBase + suffix;
+        virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
         return true;
     }
 
