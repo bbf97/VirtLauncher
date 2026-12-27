@@ -80,12 +80,15 @@ int wmain(int argc, wchar_t** argv)
     // registry hive managed entirely by VirtHook.dll.
     SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", NULL);
 
+    std::wcout << L"TEST_STAGE: before LoadLibrary" << std::endl;
     HMODULE hook = LoadLibraryW(dllPath.c_str());
     if (!hook) {
         std::wcerr << L"LoadLibraryW failed: " << GetLastError()
                    << L" (" << dllPath << L")\n";
         return 4;
     }
+
+    std::wcout << L"TEST_STAGE: DLL loaded" << std::endl;
 
     const bool writeMode = (action == L"write");
     if (!writeMode && action != L"verify") {
@@ -113,11 +116,14 @@ int wmain(int argc, wchar_t** argv)
     const std::wstring expectedMachine = std::wstring(L"machine-from-") +
         arch + L"-" + testId;
 
+    std::wcout << L"TEST_STAGE: before HKCU operation" << std::endl;
     const bool userOk = CheckTree(HKEY_CURRENT_USER, hkcuPath,
                                   L"Marker", expectedUser.c_str(), writeMode);
+    std::wcout << L"TEST_STAGE: after HKCU operation; before HKLM operation" << std::endl;
     const bool machineOk = CheckTree(HKEY_LOCAL_MACHINE, hklmPath,
                                      L"Marker", expectedMachine.c_str(), writeMode);
 
+    std::wcout << L"TEST_STAGE: after HKLM operation" << std::endl;
     if (!userOk || !machineOk) {
         std::wcerr << L"REGISTRY_HIVE_TEST_FAILED mode=" << hiveMode
                    << L" action=" << action << L" arch=" << arch << L"\n";
