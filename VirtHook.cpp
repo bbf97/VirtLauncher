@@ -1449,136 +1449,59 @@ static std::wstring GetFullNtPath(PVL_OBJECT_ATTRIBUTES oa, bool isRegistry) {
 // infinite recursion when our own internal NtOpenKey/NtCreateKey calls
 // (inside DoVirtOpen, EnsureVirtualPath, etc.) re-enter the hook.
 static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
-    if (!g_RegEnabled) return false;
+    if (!g_RegEnabled || g_VirtNtBase.empty()) return false;
 
-    // Already inside the virtual store -- prevent infinite recursion.
-    if (StartsWithI(logical, g_VirtNtBase)) {
-        VL_DBG(L"LogicalToVirtual: SKIP (already under VirtNtBase) %s", logical.c_str());
+    // Never re-virtualize paths already inside our mounted hive.
+    if (StartsWithI(logical, g_VirtNtBase)) return false;
+
+    // Only these two registry trees are in scope:
+    //   HKLM\Software
+    //   HKCU\Software
+    // HKCR's per-user backing hive (<SID>_Classes) is represented by
+    // HKCU\Software\Classes inside the same persistent hive.
+    static const std::wstring kMachineSoftware =
+        L"\\REGISTRY\\MACHINE\\SOFTWARE";
+    if (StartsWithI(logical, kMachineSoftware)) {
+        size_t n = kMachineSoftware.size();
+        if (logical.size() > n && logical[n] != L'\\') return false;
+        virt = g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE\\Software" +
+               logical.substr(n);
+        return true;
+    }
+
+    if (!g_HkcuNtBase.empty() && StartsWithI(logical, g_HkcuNtBase)) {
+        size_t n = g_HkcuNtBase.size();
+        if (logical.size() <= n || logical[n] != L'\\') return false;
+
+        std::wstring sub = logical.substr(n + 1);
+        static const std::wstring kSoftware = L"Software";
+        if (StartsWithI(sub, kSoftware) &&
+            (sub.size() == kSoftware.size() || sub[kSoftware.size()] == L'\\')) {
+            virt = g_VirtNtBase + L"\\HKEY_CURRENT_USER" + logical.substr(n);
+            return true;
+        }
         return false;
     }
 
-    // ---- 1. HKLM: \REGISTRY\MACHINE\... --------------------------------
-    static const std::wstring kMachine = L"\\REGISTRY\\MACHINE";
-    if (StartsWithI(logical, kMachine)) {
-        size_t mLen = kMachine.size();
-        // Component-boundary guard: char after prefix must be '\' or end-of-string.
-        // Prevents '\REGISTRY\MACHINEEXTRA' from matching '\REGISTRY\MACHINE'.
-        if (logical.size() > mLen && logical[mLen] != L'\\') {
-            VL_DBG(L"LogicalToVirtual: SKIP (boundary after MACHINE) path=%s", logical.c_str());
-            return false;
-        }
-        std::wstring sub = logical.substr(mLen);
-        if (sub.empty()) {
-            // Path IS the HKLM root -- skip to preserve real root handles.
-            VL_DBG(L"LogicalToVirtual: SKIP (hive root MACHINE itself)");
-            return false;
-        }
-        virt = g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE" + sub;
-        VL_DBG(L"LogicalToVirtual: REDIRECT %s -> %s", logical.c_str(), virt.c_str());
-        return true;
-    }
-
-    // ---- 2. HKCU: \REGISTRY\USER\<CurrentSID>\... ----------------------
-    // g_HkcuNtBase = \Registry\User\<SID>  (populated in LoadConfig).
-    // Case-insensitive match: NtQueryObject returns UPPERCASE \REGISTRY\USER\<SID>
-    // while g_HkcuNtBase uses the lowercase form from VIRTLAUNCHER_REG env var.
-    if (!g_HkcuNtBase.empty() && StartsWithI(logical, g_HkcuNtBase)) {
-        size_t hLen = g_HkcuNtBase.size();
-        if (logical.size() > hLen && logical[hLen] != L'\\') {
-            // The character after the SID is not a separator; three sub-cases:
-            //
-            // A) Exactly "<SID>_Classes" (the _Classes hive ROOT):
-            //    COM/OLE MUST receive the true kernel hive-root handle.
-            //    Giving it a virtual placeholder (non-hive-root KCB) causes
-            //    NtSetInformationKey(KeySetHandleTagsInformation) to perform
-            //    a kernel-type-confused write into a non-root KCB,
-            //    producing heap/stack corruption → BEX64 in Tablacus.
-            //    IMPORTANT: leaf writes are virtualized via Case B below;
-            //    the _Classes root itself carries no meaningful values.
-            //
-            // B) "<SID>_Classes\<subkey>" (any subkey path under _Classes):
-            //    Fall through to the HKEY_USERS block (block 3).
-            //    This redirects \REGISTRY\USER\<SID>_Classes\anything to
-            //    VirtNtBase\HKEY_USERS\<SID>_Classes\anything.
-            //    All COM per-user CLSID/Interface/TypeLib writes stay sandboxed.
-            //    This is the path that leak.bat exercises — it creates
-            //    HKEY_USERS\<SID>_Classes\VirtHookLeak (a subkey, not the root).
-            //
-            // C) Any other hive that shares the SID as a name prefix (rare):
-            //    Return false (don't virtualize — same as the old pre-fall-through
-            //    behavior).
-
-            static const std::wstring kClassesSuffix = L"_Classes";
-            const size_t kCSLen        = kClassesSuffix.size(); // 8
-            const size_t classesRootLen = hLen + kCSLen;        // e.g. len("<SID>_Classes")
-
-            // Check whether the path has exactly the "_Classes" suffix (case-insensitive)
-            // starting right after the SID.
-            const bool hasSuffix = (
-                logical.size() >= classesRootLen &&
-                _wcsnicmp(logical.c_str() + hLen,
-                          kClassesSuffix.c_str(), kCSLen) == 0
-            );
-
-            if (hasSuffix &&
-                logical.size() > classesRootLen &&
-                logical[classesRootLen] == L'\\')
-            {
-                // ---- Case B: a subkey path under _Classes ----
-                // Fall through to block 3 (HKEY_USERS) below.
-                VL_DBG(L"LogicalToVirtual: _Classes subkey -- falling through path=%s",
-                       logical.c_str());
-                // Intentional fall-through.
+    // HKCR per-user path: \Registry\User\<SID>_Classes\<subkey>
+    // Keep the actual _Classes hive root untouched for COM/KCB compatibility.
+    if (!g_HkcuNtBase.empty()) {
+        std::wstring classesRoot = g_HkcuNtBase + L"_Classes";
+        if (StartsWithI(logical, classesRoot)) {
+            size_t n = classesRoot.size();
+            if (logical.size() > n && logical[n] == L'\\') {
+                virt = g_VirtNtBase +
+                       L"\\HKEY_CURRENT_USER\\Software\\Classes" +
+                       logical.substr(n);
+                return true;
             }
-            else
-            {
-                // ---- Case A: the _Classes hive root exactly ----
-                // ---- Case C: other SID-prefix hive (not _Classes) ----
-                VL_DBG(L"LogicalToVirtual: SKIP (_Classes root or non-_Classes SID prefix) path=%s",
-                       logical.c_str());
-                return false;
-            }
-        } else {
-            std::wstring sub = logical.substr(hLen);
-            if (sub.empty()) {
-                // Path IS the HKCU root -- skip to preserve real root handles.
-                VL_DBG(L"LogicalToVirtual: SKIP (hive root HKCU itself)");
-                return false;
-            }
-            virt = g_VirtNtBase + L"\\HKEY_CURRENT_USER" + sub;
-            VL_DBG(L"LogicalToVirtual: REDIRECT %s -> %s", logical.c_str(), virt.c_str());
-            return true;
         }
     }
 
-    // ---- 3. HKU + _Classes: \REGISTRY\USER\... -------------------------
-    // Catches everything under \REGISTRY\USER not handled above:
-    //   * \REGISTRY\USER\<CurrentSID>_Classes  (per-user HKCR portion)
-    //   * \REGISTRY\USER\<OtherSID>\...        (other users)
-    //   * \REGISTRY\USER\.DEFAULT              (default profile)
-    //   * \REGISTRY\USER\S-1-5-18             (SYSTEM account)
-    static const std::wstring kUser = L"\\REGISTRY\\USER";
-    if (StartsWithI(logical, kUser)) {
-        size_t uLen = kUser.size();
-        if (logical.size() > uLen && logical[uLen] != L'\\') {
-            VL_DBG(L"LogicalToVirtual: SKIP (boundary after USER) path=%s", logical.c_str());
-            return false;
-        }
-        std::wstring sub = logical.substr(uLen);
-        if (sub.empty()) {
-            // Path IS the HKU root -- skip to preserve real root handles.
-            VL_DBG(L"LogicalToVirtual: SKIP (hive root USER itself)");
-            return false;
-        }
-        virt = g_VirtNtBase + L"\\HKEY_USERS" + sub;
-        VL_DBG(L"LogicalToVirtual: REDIRECT %s -> %s", logical.c_str(), virt.c_str());
-        return true;
-    }
-
-    VL_DBG(L"LogicalToVirtual: SKIP (not under known hive root) path=%s", logical.c_str());
+    // HKU other users, .DEFAULT, HKCC, HKLM outside Software and all other
+    // registry roots deliberately remain real.
     return false;
 }
-
 
 // Ensure every component of virtPath exists (creates missing keys)
 static void EnsureVirtualPath(const std::wstring& virtPath) {
