@@ -31,6 +31,10 @@ if errorlevel 1 exit /b 1
 
 echo.
 echo APPKEY TESTS PASSED.
+if /i "%VIRTHOOK_TEST_APPKEY_ONLY%"=="1" (
+    echo MOUNT tests skipped by VIRTHOOK_TEST_APPKEY_ONLY.
+    exit /b 0
+)
 net session >nul 2>&1
 if errorlevel 1 (
     echo MOUNT tests skipped: run this script elevated to test administrator MOUNT mode.
