@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <string>
 #include <iostream>
+#include <cwchar>
 
 static bool CheckWin32(LONG rc, const wchar_t* operation)
 {
@@ -62,22 +63,22 @@ int wmain(int argc, wchar_t** argv)
     const std::wstring hivePath = argv[2];
     const std::wstring hiveMode = argv[3];
     const std::wstring action = argv[4];
-    const std::wstring testId = (argc >= 6) ? argv[5] : L"";
+    const std::wstring testId = argv[5];
+
     if (testId.empty()) {
         std::wcerr << L"Missing test-id.\n";
         return 2;
     }
 
-    if (SetEnvironmentVariableW(L"VIRTHOOK_HIVE", hivePath.c_str()) == 0 ||
-        SetEnvironmentVariableW(L"VIRTHOOK_HIVE_MODE", hiveMode.c_str()) == 0 ||
-        SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", NULL) == 0) {
-        // Clearing an absent variable can return FALSE with ERROR_ENVVAR_NOT_FOUND.
-        if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
-            std::wcerr << L"Unable to configure test environment: "
-                       << GetLastError() << L"\n";
-            return 3;
-        }
+    if (!SetEnvironmentVariableW(L"VIRTHOOK_HIVE", hivePath.c_str()) ||
+        !SetEnvironmentVariableW(L"VIRTHOOK_HIVE_MODE", hiveMode.c_str())) {
+        std::wcerr << L"Unable to configure test environment: "
+                   << GetLastError() << L"\n";
+        return 3;
     }
+    // Remove the legacy Launcher override so the test exercises the
+    // registry hive managed entirely by VirtHook.dll.
+    SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", NULL);
 
     HMODULE hook = LoadLibraryW(dllPath.c_str());
     if (!hook) {
@@ -97,13 +98,13 @@ int wmain(int argc, wchar_t** argv)
 #else
     const wchar_t* arch = L"x86";
 #endif
-    const std::wstring suffix = L"VirtHookRegression\\" + testId +
-                                L"\\" + arch + L"\\Deep\\Nested";
-    const std::wstring hkcuPath = L"Software\\" + suffix;
-    const std::wstring hklmPath = L"Software\\" + suffix;
+    const std::wstring suffix = std::wstring(L"VirtHookRegression\\") +
+        testId + L"\\" + arch + L"\\Deep\\Nested";
+    const std::wstring hkcuPath = std::wstring(L"Software\\") + suffix;
+    const std::wstring hklmPath = std::wstring(L"Software\\") + suffix;
+    const std::wstring expected = std::wstring(L"persisted-from-") +
+        arch + L"-" + testId;
 
-    const wchar_t* marker = writeMode ? L"persisted-from-" : L"persisted-from-";
-    const std::wstring expected = std::wstring(marker) + arch + L"-" + testId;
     const bool userOk = CheckTree(HKEY_CURRENT_USER, hkcuPath,
                                   L"Marker", expected.c_str(), writeMode);
     const bool machineOk = CheckTree(HKEY_LOCAL_MACHINE, hklmPath,
@@ -119,7 +120,7 @@ int wmain(int argc, wchar_t** argv)
                << L" action=" << action << L" arch=" << arch
                << L" hive=" << hivePath << L"\n";
 
-    // Do not FreeLibrary: orderly process exit must exercise the DLL's
-    // ExitProcess flush path, just as it does for a proxy-loaded target.
+    // Do not FreeLibrary: process termination must exercise the DLL's
+    // orderly ExitProcess hive flush path.
     return 0;
 }
