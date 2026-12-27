@@ -176,6 +176,13 @@ private:
         if (GetFileAttributesW(ReadyPath().c_str()) == INVALID_FILE_ATTRIBUTES)
             return true;
         if (GetFileAttributesW(MakeTempPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
+            // A crash may occur after MoveFileEx committed the snapshot but
+            // before the ready marker was removed. In that case the target
+            // hive already contains the committed snapshot.
+            if (GetFileAttributesW(hivePath_.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                DeleteFileW(ReadyPath().c_str());
+                return true;
+            }
             lastError_ = ERROR_FILE_NOT_FOUND;
             return false;
         }
