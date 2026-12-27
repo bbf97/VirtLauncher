@@ -11,7 +11,7 @@ try {
     }
 
     New-LocalUser -Name $userName -Password $securePassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
-        $userGroupMembers = Get-LocalGroupMember -Group "Users"
+    $userGroupMembers = Get-LocalGroupMember -Group "Users"
     $memberName = "$env:COMPUTERNAME\$userName"
     if (-not ($userGroupMembers | Where-Object { $_.Name -ieq $memberName })) {
         Add-LocalGroupMember -Group "Users" -Member $userName
