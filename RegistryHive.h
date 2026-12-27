@@ -7,6 +7,7 @@
 #include <sddl.h>
 #include <string>
 #include <wchar.h>
+#include <wctype.h>
 
 class RegistryHiveSession {
 public:
@@ -42,6 +43,7 @@ public:
         // The path mutex guarantees that no other VirtLauncher instance using
         // this file is currently managing it. Save and unload that stale mount
         // before loading the file again.
+        if (!RecoverPendingSnapshot()) return false;
         if (!RecoverStaleMount()) return false;
 
         DWORD attr = GetFileAttributesW(hivePath_.c_str());
@@ -94,6 +96,7 @@ public:
             lastError_ = (DWORD)rc;
             return false; // Keep the hive mounted; do not discard unsaved state.
         }
+        if (!MarkSnapshotReady()) return false;
 
         RegCloseKey(root_);
         root_ = NULL;
@@ -112,6 +115,7 @@ public:
             return false; // Preserve temp snapshot for next-run recovery.
         }
 
+        DeleteFileW(ReadyPath().c_str());
         lastError_ = ERROR_SUCCESS;
         return true;
     }
@@ -139,10 +143,46 @@ private:
     }
 
     std::wstring MakeTempPath() const {
-        wchar_t suffix[64] = {};
-        _snwprintf(suffix, 63, L".vl_tmp_%u", GetCurrentProcessId());
-        suffix[63] = L'\0';
-        return hivePath_ + suffix;
+        return hivePath_ + L".vl_tmp";
+    }
+
+    std::wstring ReadyPath() const {
+        return MakeTempPath() + L".ready";
+    }
+
+    bool MarkSnapshotReady() {
+        HANDLE h = CreateFileW(ReadyPath().c_str(), GENERIC_WRITE, 0, NULL,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            lastError_ = GetLastError();
+            return false;
+        }
+        const char marker[] = "VirtLauncher hive snapshot ready";
+        DWORD written = 0;
+        BOOL ok = WriteFile(h, marker, sizeof(marker) - 1, &written, NULL);
+        FlushFileBuffers(h);
+        CloseHandle(h);
+        if (!ok || written != sizeof(marker) - 1) {
+            lastError_ = GetLastError();
+            return false;
+        }
+        return true;
+    }
+
+    bool RecoverPendingSnapshot() {
+        if (GetFileAttributesW(ReadyPath().c_str()) == INVALID_FILE_ATTRIBUTES)
+            return true;
+        if (GetFileAttributesW(MakeTempPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
+            lastError_ = ERROR_FILE_NOT_FOUND;
+            return false;
+        }
+        if (!MoveFileExW(MakeTempPath().c_str(), hivePath_.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            lastError_ = GetLastError();
+            return false;
+        }
+        DeleteFileW(ReadyPath().c_str());
+        return true;
     }
 
     bool AcquirePathMutex() {
@@ -245,7 +285,9 @@ private:
             lastError_ = (DWORD)rc;
             return false;
         }
-        return ReplaceHiveFile(tempPath);
+        bool replaced = ReplaceHiveFile(tempPath);
+        if (replaced) DeleteFileW(ReadyPath().c_str());
+        return replaced;
     }
 
     bool CreateInitialHive() {
@@ -268,13 +310,16 @@ private:
             RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
             return false;
         }
+        if (!MarkSnapshotReady()) return false;
 
         rc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
         if (rc != ERROR_SUCCESS) {
             lastError_ = (DWORD)rc;
             return false;
         }
-        return ReplaceHiveFile(tempPath);
+        bool replaced = ReplaceHiveFile(tempPath);
+        if (replaced) DeleteFileW(ReadyPath().c_str());
+        return replaced;
     }
 };
 
