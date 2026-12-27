@@ -104,13 +104,19 @@ int wmain(int argc, wchar_t** argv)
         testId + L"\\Deep\\Nested";
     const std::wstring hkcuPath = std::wstring(L"Software\\") + suffix;
     const std::wstring hklmPath = std::wstring(L"Software\\") + suffix;
-    const std::wstring expected = std::wstring(L"persisted-from-") +
+    // HKCU\\Software is shared by x86/x64 on current Windows.
+    // HKLM\\Software has separate default WOW64 views.
+    // The runner writes x86 first and x64 second, then verifies both.
+    const wchar_t* userWriterArch = writeMode ? arch : L"x64";
+    const std::wstring expectedUser = std::wstring(L"user-from-") +
+        userWriterArch + L"-" + testId;
+    const std::wstring expectedMachine = std::wstring(L"machine-from-") +
         arch + L"-" + testId;
 
     const bool userOk = CheckTree(HKEY_CURRENT_USER, hkcuPath,
-                                  L"Marker", expected.c_str(), writeMode);
+                                  L"Marker", expectedUser.c_str(), writeMode);
     const bool machineOk = CheckTree(HKEY_LOCAL_MACHINE, hklmPath,
-                                     L"Marker", expected.c_str(), writeMode);
+                                     L"Marker", expectedMachine.c_str(), writeMode);
 
     if (!userOk || !machineOk) {
         std::wcerr << L"REGISTRY_HIVE_TEST_FAILED mode=" << hiveMode
