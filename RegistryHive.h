@@ -43,8 +43,8 @@ public:
         // The path mutex guarantees that no other VirtLauncher instance using
         // this file is currently managing it. Save and unload that stale mount
         // before loading the file again.
-        if (!RecoverPendingSnapshot()) return false;
         if (!RecoverStaleMount()) return false;
+        if (!RecoverPendingSnapshot()) return false;
 
         DWORD attr = GetFileAttributesW(hivePath_.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES) {
@@ -279,6 +279,11 @@ private:
         bool saved = SaveKeyToTemp(stale, tempPath);
         RegCloseKey(stale);
         if (!saved) return false;
+        if (!MarkSnapshotReady()) {
+            lastError_ = GetLastError();
+            RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            return false;
+        }
 
         rc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
         if (rc != ERROR_SUCCESS) {
