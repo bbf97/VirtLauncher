@@ -34,7 +34,7 @@ The hive layout is:
 - `appkey`: use `RegLoadAppKeyW`. This is the normal non-administrator mode and also works for administrators. The hive is private and all operations are relative to the root handle returned by Windows.
 - `mount`: use `RegLoadKeyW` under a dedicated `HKU\<SID>\VirtHook_<hash>` key. This requires `SeRestorePrivilege` and `SeBackupPrivilege`; the token must actually have those privileges.
 
-APPKEY does not require mounting a hive under HKU/HKLM and does not require the special restore/backup privileges. MOUNT is useful when a real HKU namespace mount is specifically needed. APPKEY is the fallback when an elevated process cannot mount.
+APPKEY does not require mounting a hive under HKU/HKLM and does not require the special restore/backup privileges. MOUNT is useful when a real HKU namespace mount is specifically needed. APPKEY is the fallback when an elevated process cannot mount. If a new `.hiv` path is used with MOUNT, the DLL first creates a valid empty hive through `RegLoadAppKeyW`, closes it, and then mounts it with `RegLoadKeyW`.
 
 ## Hive file path
 
