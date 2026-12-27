@@ -18,7 +18,7 @@ if not defined VCVARS (
     echo @echo off
     echo call "%VCVARS%" x86
     echo cd /d "%TESTDIR%build"
-    echo cl /nologo /EHsc /O2 /MT /W3 "%TESTDIR%RegistryHiveTest.cpp" /Fe:RegistryHiveTest32.exe /Fo.
+    echo cl /nologo /EHsc /O2 /MT /W3 "%TESTDIR%RegistryHiveTest.cpp" /Fe:RegistryHiveTest32.exe /Fo. /link advapi32.lib
     echo if errorlevel 1 exit /b 1
 ) > "%TESTDIR%_build_test_x86.bat"
 
@@ -26,7 +26,7 @@ if not defined VCVARS (
     echo @echo off
     echo call "%VCVARS%" x64
     echo cd /d "%TESTDIR%build"
-    echo cl /nologo /EHsc /O2 /MT /W3 "%TESTDIR%RegistryHiveTest.cpp" /Fe:RegistryHiveTest64.exe /Fo.
+    echo cl /nologo /EHsc /O2 /MT /W3 "%TESTDIR%RegistryHiveTest.cpp" /Fe:RegistryHiveTest64.exe /Fo. /link advapi32.lib
     echo if errorlevel 1 exit /b 1
 ) > "%TESTDIR%_build_test_x64.bat"
 
