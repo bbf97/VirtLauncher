@@ -26,7 +26,6 @@
 #include <shlwapi.h>
 #include <sddl.h>       // ConvertSidToStringSidW
 #include <detours.h>
-#include "RegistryHive.h"
 
 #include <stdio.h>
 #include <string>
@@ -287,11 +286,6 @@ static void PrintUsage(const wchar_t* self) {
     wprintf(L"      the parser cannot otherwise distinguish the app name from a flag\n");
     wprintf(L"      value.\n\n");
 
-    wprintf(L"  --registry-hive <file.hiv>\n");
-    wprintf(L"      Mount a persistent native registry hive. Only HKCU\\Software and\n");
-    wprintf(L"      HKLM\\Software are virtualized. The hive is saved after the target\n");
-    wprintf(L"      process tree exits. Requires Administrator privileges.\n\n");
-
     wprintf(L"  --registry [HivePath], -r [HivePath]\n");
     wprintf(L"      Enable registry virtualisation. All writes from the target app go\n");
     wprintf(L"      to HivePath; reads show a merged view (virtual shadowing real).\n");
@@ -412,7 +406,6 @@ int wmain(int argc, wchar_t* argv[]) {
 
     // --- Parse arguments ---
     std::wstring regPath;
-    std::wstring registryHiveFile;
     bool         regEnabled   = false;
     std::wstring fsConfig;        // --config  INI file
     std::wstring fsFolder;        // --filesystem  virtual store folder
@@ -432,15 +425,7 @@ int wmain(int argc, wchar_t* argv[]) {
             break;
         }
 
-        if (_wcsicmp(arg, L"--registry-hive") == 0) {
-            if (appIdx + 1 >= argc) {
-                wprintf(L"Error: --registry-hive requires a .hiv file path.\n");
-                return 1;
-            }
-            registryHiveFile = argv[++appIdx];
-            regEnabled = true;
-        }
-        else if (_wcsicmp(arg, L"--verbose") == 0 || _wcsicmp(arg, L"-v") == 0) {
+        if (_wcsicmp(arg, L"--verbose") == 0 || _wcsicmp(arg, L"-v") == 0) {
             g_Verbose = true;
         }
         else if (_wcsicmp(arg, L"--debug") == 0 || _wcsicmp(arg, L"-d") == 0) {
@@ -492,11 +477,6 @@ int wmain(int argc, wchar_t* argv[]) {
             wprintf(L"Error: --exec requires an application path.\n");
         else
             PrintUsage(argv[0]);
-        return 1;
-    }
-
-    if (!registryHiveFile.empty() && !regPath.empty()) {
-        wprintf(L"Error: --registry-hive cannot be combined with --registry/-r.\n");
         return 1;
     }
 
@@ -564,35 +544,8 @@ int wmain(int argc, wchar_t* argv[]) {
     // Set environment variables consumed by VirtHook.dll
     // --------------------------------------------------------
 
-    // Registry virtualisation. The persistent .hiv mode mounts a native
-    // hive under HKU for this session; legacy --registry remains unchanged.
-    RegistryHiveSession hiveSession;
-    bool hiveMode = !registryHiveFile.empty();
-    if (hiveMode) {
-        wchar_t absHive[MAX_PATH] = {};
-        DWORD hivePathLength = GetFullPathNameW(registryHiveFile.c_str(),
-                                                MAX_PATH, absHive, NULL);
-        if (!hivePathLength || hivePathLength >= MAX_PATH) {
-            wprintf(L"Error: Cannot resolve hive path or path is too long (code %u).\n",
-                    GetLastError());
-            return 1;
-        }
-        std::wstring sid = GetCurrentUserSid();
-        if (sid.empty()) {
-            wprintf(L"Error: Cannot determine current user SID.\n");
-            return 1;
-        }
-        if (!hiveSession.Start(absHive, sid)) {
-            wprintf(L"Error: Cannot mount registry hive (code %u).\n", hiveSession.LastError());
-            wprintf(L"       Run VirtLauncher as Administrator and check hive file permissions.\n");
-            return 1;
-        }
-        std::wstring ntPath = hiveSession.GetNtBase();
-        SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", ntPath.c_str());
-        VL_INFO(L"[VirtLauncher] Persistent hive: %s\n", absHive);
-        VL_INFO(L"[VirtLauncher] Mounted NT root: %s\n", ntPath.c_str());
-    }
-    else if (regEnabled && !regPath.empty()) {
+    // Registry virtualisation
+    if (regEnabled && !regPath.empty()) {
         std::wstring ntPath = RegWin32ToNt(regPath);
         SetEnvironmentVariableW(L"VIRTLAUNCHER_REG", ntPath.c_str());
         VL_INFO(L"[VirtLauncher] Reg VRoot : %s\n", ntPath.c_str());
@@ -721,39 +674,13 @@ int wmain(int argc, wchar_t* argv[]) {
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi = {};
 
-    // A Job Object lets the launcher wait for the entire descendant process
-    // tree, not just the initial process. KILL_ON_JOB_CLOSE also prevents
-    // orphaned descendants from continuing to use a hive after launcher crash.
-    HANDLE hJob = NULL;
-    if (hiveMode) {
-        hJob = CreateJobObjectW(NULL, NULL);
-        if (!hJob) {
-            wprintf(L"Error: CreateJobObject failed (code %u).\n", GetLastError());
-            hiveSession.SaveAndUnload();
-            return 1;
-        }
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobInfo = {};
-        jobInfo.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation,
-                                     &jobInfo, sizeof(jobInfo))) {
-            DWORD err = GetLastError();
-            CloseHandle(hJob);
-            wprintf(L"Error: Configure Job Object failed (code %u).\n", err);
-            hiveSession.SaveAndUnload();
-            return 1;
-        }
-    }
-
-    DWORD createFlags = CREATE_DEFAULT_ERROR_MODE;
-    if (hiveMode) createFlags |= CREATE_SUSPENDED;
-
     BOOL ok = DetourCreateProcessWithDllsW(
         appFullPath,              // lpApplicationName
         &cmdBuf[0],               // lpCommandLine  (mutable)
         NULL,                     // lpProcessAttributes
         NULL,                     // lpThreadAttributes
         FALSE,                    // bInheritHandles
-        createFlags,              // dwCreationFlags
+        CREATE_DEFAULT_ERROR_MODE,// dwCreationFlags
         NULL,                     // lpEnvironment  (inherited environment (includes all VIRTLAUNCHER_* vars))
         NULL,                     // lpCurrentDirectory
         &si,
@@ -773,70 +700,25 @@ int wmain(int argc, wchar_t* argv[]) {
 
     if (!ok) {
         DWORD err = GetLastError();
-        if (hJob) CloseHandle(hJob);
         wprintf(L"Error: DetourCreateProcessWithDllsW failed (code %u).\n", err);
         if (err == ERROR_ELEVATION_REQUIRED)
             wprintf(L"       The target requires elevation. Run as Administrator.\n");
         else if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
             wprintf(L"       Check that the EXE and DLL paths are correct.\n");
-        if (hiveMode) hiveSession.SaveAndUnload();
         return 1;
     }
 
-    if (hiveMode) {
-        if (!AssignProcessToJobObject(hJob, pi.hProcess)) {
-            DWORD err = GetLastError();
-            TerminateProcess(pi.hProcess, ERROR_PROCESS_ABORTED);
-            WaitForSingleObject(pi.hProcess, INFINITE);
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-            CloseHandle(hJob);
-            wprintf(L"Error: Cannot assign target to Job Object (code %u).\n", err);
-            wprintf(L"       This Windows session may not support nested jobs.\n");
-            hiveSession.SaveAndUnload();
-            return 1;
-        }
-        // Detours leaves the process suspended when CREATE_SUSPENDED is passed.
-        if (ResumeThread(pi.hThread) == (DWORD)-1) {
-            DWORD err = GetLastError();
-            TerminateProcess(pi.hProcess, ERROR_PROCESS_ABORTED);
-            WaitForSingleObject(pi.hProcess, INFINITE);
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-            CloseHandle(hJob);
-            wprintf(L"Error: ResumeThread failed (code %u).\n", err);
-            hiveSession.SaveAndUnload();
-            return 1;
-        }
-    }
+    VL_INFO(L"[VirtLauncher] Process started (PID %u). Waiting for exit...\n",
+            pi.dwProcessId);
 
-    VL_INFO(L"[VirtLauncher] Process started (PID %u). Waiting for %s...\n",
-            pi.dwProcessId, hiveMode ? L"process tree" : L"exit");
-
-    // In persistent hive mode the job becomes signaled only after every
-    // process assigned to it (including descendants) has terminated.
-    if (hiveMode)
-        WaitForSingleObject(hJob, INFINITE);
-    else
-        WaitForSingleObject(pi.hProcess, INFINITE);
+    // Wait for the process to finish
+    WaitForSingleObject(pi.hProcess, INFINITE);
 
     DWORD exitCode = 0;
     GetExitCodeProcess(pi.hProcess, &exitCode);
 
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-
-    if (hJob) CloseHandle(hJob);
-
-    if (hiveMode) {
-        if (!hiveSession.SaveAndUnload()) {
-            DWORD err = hiveSession.LastError();
-            wprintf(L"ERROR: Failed to save/unload registry hive (code %u).\n", err);
-            wprintf(L"       Do not delete the .hiv or its .vl_tmp file; recovery may be possible.\n");
-            return 1;
-        }
-        VL_INFO(L"[VirtLauncher] Registry hive saved and unloaded.\n");
-    }
 
     VL_INFO(L"[VirtLauncher] Process exited with code %u (0x%X).\n",
             exitCode, exitCode);
