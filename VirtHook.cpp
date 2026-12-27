@@ -1537,6 +1537,14 @@ static std::wstring GetManagedHiveViewPrefix()
 #endif
 }
 
+static std::wstring GetVirtualHiveBase()
+{
+    std::wstring base = g_VirtNtBase;
+    if (g_UseManagedHive)
+        base += GetManagedHiveViewPrefix();
+    return base;
+}
+
 static bool IsLogicalPathInScope(const std::wstring& logical)
 {
     static const std::wstring machine = L"\\REGISTRY\\MACHINE\\SOFTWARE";
@@ -1592,7 +1600,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
         if (logical.size() > n && logical[n] != L'\\') return false;
         std::wstring suffix = L"\\HKEY_LOCAL_MACHINE\\Software" + logical.substr(n);
         if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-        virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
+        virt = GetVirtualHiveBase() + suffix;
         return true;
     }
 
@@ -1605,7 +1613,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
             (sub.size() == kSoftware.size() || sub[kSoftware.size()] == L'\\')) {
             std::wstring suffix = L"\\HKEY_CURRENT_USER" + logical.substr(n);
             if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-            virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
+            virt = GetVirtualHiveBase() + suffix;
             return true;
         }
         return false;
@@ -1622,7 +1630,7 @@ static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
                     L"\\HKEY_CURRENT_USER\\Software\\Classes" +
                     logical.substr(n);
                 if (g_UseManagedHive && !EnsureHiveInitialized()) return false;
-                virt = g_VirtNtBase + (g_UseManagedHive ? GetManagedHiveViewPrefix() : L"") + suffix;
+                virt = GetVirtualHiveBase() + suffix;
                 return true;
             }
         }
