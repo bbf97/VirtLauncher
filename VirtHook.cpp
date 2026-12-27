@@ -1043,6 +1043,14 @@ static BOOL CALLBACK VirtHookHiveInitCallback(PINIT_ONCE, PVOID, PVOID*)
 {
     bool wasReentrant = IsReentrant();
     SetReentrant(true);
+    if (g_HivePath.empty())
+        g_HivePath = VirtHookHiveManager::GetDefaultHivePath();
+    if (g_CurrentUserSid.empty())
+        g_CurrentUserSid = VirtHookHiveManager::GetCurrentUserSid();
+    if (!g_CurrentUserSid.empty()) {
+        g_HkcuNtBase = L"\\Registry\\User\\" + g_CurrentUserSid;
+        g_RealNtBase = g_HkcuNtBase;
+    }
     bool ok = g_HiveManager.Initialize(g_HivePath, g_CurrentUserSid,
                                        g_HiveModeRequested);
     if (ok) {
@@ -1544,6 +1552,15 @@ static bool IsLogicalPathInScope(const std::wstring& logical)
 
 static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
     if (!g_RegEnabled || g_VirtNtBase.empty()) return false;
+
+    // Resolve the current user's SID lazily, outside DllMain.
+    if (g_UseManagedHive && g_HkcuNtBase.empty()) {
+        g_CurrentUserSid = VirtHookHiveManager::GetCurrentUserSid();
+        if (!g_CurrentUserSid.empty()) {
+            g_HkcuNtBase = L"\\Registry\\User\\" + g_CurrentUserSid;
+            g_RealNtBase = g_HkcuNtBase;
+        }
+    }
 
     // Never re-virtualize paths already inside our mounted hive.
     if (StartsWithI(logical, g_VirtNtBase)) return false;
@@ -2580,16 +2597,15 @@ static void LoadConfig() {
         if (GetEnvironmentVariableW(L"VIRTHOOK_HIVE", buf, 2047) > 0)
             g_HivePath = buf;
         else
-            g_HivePath = VirtHookHiveManager::GetDefaultHivePath();
+            g_HivePath.clear();
         g_HiveModeRequested = L"auto";
         if (GetEnvironmentVariableW(L"VIRTHOOK_HIVE_MODE", buf, 2047) > 0)
             g_HiveModeRequested = buf;
-        g_CurrentUserSid = VirtHookHiveManager::GetCurrentUserSid();
-        if (!g_CurrentUserSid.empty())
-            g_HkcuNtBase = L"\\Registry\\User\\" + g_CurrentUserSid;
-        g_RealNtBase = g_HkcuNtBase;
+        g_CurrentUserSid.clear();
+        g_HkcuNtBase.clear();
+        g_RealNtBase.clear();
         g_VirtNtBase = L"\\Registry\\VirtHookAppHive"; // synthetic path prefix
-        g_RegEnabled = !g_HivePath.empty() && !g_HkcuNtBase.empty();
+        g_RegEnabled = true;
     }
 
     // ---- FS redirect config file (VIRTLAUNCHER_FS, from --config) ----
