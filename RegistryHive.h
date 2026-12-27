@@ -283,8 +283,8 @@ private:
         RegCloseKey(stale);
         if (!saved) return false;
         if (!MarkSnapshotReady()) {
-            lastError_ = GetLastError();
-            RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            // Do not unload: without the ready marker the snapshot is not
+            // guaranteed recoverable. Leave the hive mounted for a retry.
             return false;
         }
 
