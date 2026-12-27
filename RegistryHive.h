@@ -98,20 +98,20 @@ public:
         RegCloseKey(root_);
         root_ = NULL;
 
-        if (!MoveFileExW(tempPath.c_str(), hivePath_.c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            lastError_ = GetLastError();
-            // Keep the mounted hive so the next invocation can recover it.
-            return false;
-        }
-
         rc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
         if (rc != ERROR_SUCCESS) {
             lastError_ = (DWORD)rc;
-            return false; // The .hiv snapshot is already safely updated.
+            // Keep the .tmp file: the next run can recover it.
+            return false;
+        }
+        mounted_ = false;
+
+        if (!MoveFileExW(tempPath.c_str(), hivePath_.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            lastError_ = GetLastError();
+            return false; // Preserve temp snapshot for next-run recovery.
         }
 
-        mounted_ = false;
         lastError_ = ERROR_SUCCESS;
         return true;
     }
@@ -202,8 +202,8 @@ private:
         return true;
     }
 
-    bool SaveKeyToPath(HKEY key, const std::wstring& destination) {
-        std::wstring tempPath = MakeTempPath();
+    bool SaveKeyToTemp(HKEY key, std::wstring& tempPath) {
+        tempPath = MakeTempPath();
         DeleteFileW(tempPath.c_str());
         LONG rc = RegFlushKey(key);
         if (rc == ERROR_SUCCESS)
@@ -212,7 +212,11 @@ private:
             lastError_ = (DWORD)rc;
             return false;
         }
-        if (!MoveFileExW(tempPath.c_str(), destination.c_str(),
+        return true;
+    }
+
+    bool ReplaceHiveFile(const std::wstring& tempPath) {
+        if (!MoveFileExW(tempPath.c_str(), hivePath_.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             lastError_ = GetLastError();
             return false;
@@ -231,7 +235,8 @@ private:
             return false;
         }
 
-        bool saved = SaveKeyToPath(stale, hivePath_);
+        std::wstring tempPath;
+        bool saved = SaveKeyToTemp(stale, tempPath);
         RegCloseKey(stale);
         if (!saved) return false;
 
@@ -240,7 +245,7 @@ private:
             lastError_ = (DWORD)rc;
             return false;
         }
-        return true;
+        return ReplaceHiveFile(tempPath);
     }
 
     bool CreateInitialHive() {
@@ -269,13 +274,7 @@ private:
             lastError_ = (DWORD)rc;
             return false;
         }
-
-        if (!MoveFileExW(tempPath.c_str(), hivePath_.c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            lastError_ = GetLastError();
-            return false;
-        }
-        return true;
+        return ReplaceHiveFile(tempPath);
     }
 };
 
