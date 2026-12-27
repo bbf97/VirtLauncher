@@ -5084,7 +5084,7 @@ static NTSTATUS NTAPI Hook_NtDeleteValueKey(
                                 if (p != std::wstring::npos)
                                     sidClasses = g_RealNtBase.substr(p + 1) + L"_Classes";
                             }
-                            std::wstring virtPathHKU  = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses;
+                            std::wstring virtPathHKU  = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
                             std::wstring virtPathHKLM = g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
 
                             VL_DBG(L"Hook_NtDeleteValueKey: untracked _Classes-root tombstone HKU=%s AND HKLM=%s name=%s",
