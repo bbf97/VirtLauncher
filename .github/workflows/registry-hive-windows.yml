@@ -1,0 +1,52 @@
+name: Windows registry hive build and tests
+
+on:
+  push:
+    branches:
+      - feature/persistent-registry-hive
+  pull_request:
+    branches:
+      - feature/persistent-registry-hive
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure MSVC x86
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Build x86 DLL and regression executable
+        shell: cmd
+        run: |
+          if not exist build mkdir build
+          if not exist tests\build mkdir tests\build
+          cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:build\VirtHook32.dll /I"detours\include" /link /OUT:build\VirtHook32.dll "detours\lib.X86\detours.lib" user32.lib advapi32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /O2 /MT /W3 tests\RegistryHiveTest.cpp /Fe:tests\build\RegistryHiveTest32.exe /link advapi32.lib
+          if errorlevel 1 exit /b 1
+
+      - name: Configure MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build x64 DLL and regression executable
+        shell: cmd
+        run: |
+          if not exist build mkdir build
+          if not exist tests\build mkdir tests\build
+          cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:build\VirtHook64.dll /I"detours\include" /link /OUT:build\VirtHook64.dll "detours\lib.X64\detours.lib" user32.lib advapi32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /O2 /MT /W3 tests\RegistryHiveTest.cpp /Fe:tests\build\RegistryHiveTest64.exe /link advapi32.lib
+          if errorlevel 1 exit /b 1
+
+      - name: Run APPKEY persistence and isolation tests
+        shell: cmd
+        run: |
+          set VIRTHOOK_TEST_APPKEY_ONLY=1
+          call tests\RUN_TESTS.bat
