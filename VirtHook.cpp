@@ -695,6 +695,7 @@ typedef NTSTATUS (NTAPI *PfnNtQueryInformationFile)(HANDLE, PVL_IO_STATUS_BLOCK,
 typedef NTSTATUS (NTAPI *PfnNtQueryDirectoryFile) (HANDLE, HANDLE, VL_PIO_APC_ROUTINE, PVOID, PVL_IO_STATUS_BLOCK, PVOID, ULONG, ULONG, BOOLEAN, PVL_UNICODE_STRING, BOOLEAN);
 typedef NTSTATUS (NTAPI *PfnNtQueryDirectoryFileEx)(HANDLE, HANDLE, VL_PIO_APC_ROUTINE, PVOID, PVL_IO_STATUS_BLOCK, PVOID, ULONG, ULONG, ULONG);
 
+typedef VOID (WINAPI *PfnExitProcess)(UINT);
 typedef BOOL (WINAPI *PfnCreateProcessW)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
 typedef BOOL (WINAPI *PfnCreateProcessA)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
 
@@ -794,6 +795,10 @@ static PfnNtFsControlFile           Real_NtFsControlFile;
 static PfnNtQueryInformationFile    Real_NtQueryInformationFile;
 static PfnNtQueryDirectoryFile      Real_NtQueryDirectoryFile;
 static PfnNtQueryDirectoryFileEx    Real_NtQueryDirectoryFileEx;
+
+// ----- Process exit -----
+static PfnExitProcess          Real_ExitProcess;
+static volatile LONG           g_HiveExitStarted = 0;
 
 // ----- Children -----
 static PfnCreateProcessW       Real_CreateProcessW;
@@ -1505,6 +1510,34 @@ static std::wstring GetFullNtPath(PVL_OBJECT_ATTRIBUTES oa, bool isRegistry) {
 // The virtual store root (g_VirtNtBase) is always excluded to prevent
 // infinite recursion when our own internal NtOpenKey/NtCreateKey calls
 // (inside DoVirtOpen, EnsureVirtualPath, etc.) re-enter the hook.
+static bool IsLogicalPathInScope(const std::wstring& logical)
+{
+    static const std::wstring machine = L"\\REGISTRY\\MACHINE\\SOFTWARE";
+    if (StartsWithI(logical, machine) &&
+        (logical.size() == machine.size() || logical[machine.size()] == L'\\'))
+        return true;
+
+    if (!g_HkcuNtBase.empty() && StartsWithI(logical, g_HkcuNtBase)) {
+        size_t n = g_HkcuNtBase.size();
+        if (logical.size() > n && logical[n] == L'\\') {
+            std::wstring sub = logical.substr(n + 1);
+            static const std::wstring software = L"Software";
+            if (StartsWithI(sub, software) &&
+                (sub.size() == software.size() || sub[software.size()] == L'\\'))
+                return true;
+        }
+    }
+
+    if (!g_HkcuNtBase.empty()) {
+        std::wstring classesRoot = g_HkcuNtBase + L"_Classes";
+        if (StartsWithI(logical, classesRoot) &&
+            logical.size() > classesRoot.size() &&
+            logical[classesRoot.size()] == L'\\')
+            return true;
+    }
+    return false;
+}
+
 static bool LogicalToVirtual(const std::wstring& logical, std::wstring& virt) {
     if (!g_RegEnabled || g_VirtNtBase.empty()) return false;
 
@@ -2717,7 +2750,10 @@ static NTSTATUS DoVirtOpen(
     std::wstring virtPath;
 
     if (!LogicalToVirtual(fullPath, virtPath)) {
-        return VL_STATUS_OBJECT_NOT_FOUND; 
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
+        return VL_STATUS_OBJECT_NOT_FOUND;
     }
 
     VL_DBG(L"DoVirtOpen: fullPath=%s  isCreate=%d", fullPath.c_str(), (int)isCreate);
@@ -5323,8 +5359,13 @@ static NTSTATUS NTAPI Hook_NtLoadKey(
     VL_DBG(L"Hook_NtLoadKey: target=%s", fullPath.c_str());
 
     std::wstring virtPath;
-    if (!g_RegEnabled || !LogicalToVirtual(fullPath, virtPath))
+    if (!g_RegEnabled) return Real_NtLoadKey(TargetKey, SourceFile);
+    if (!LogicalToVirtual(fullPath, virtPath)) {
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
         return Real_NtLoadKey(TargetKey, SourceFile);
+    }
     VL_DBG(L"Hook_NtLoadKey: REDIRECT target -> %s", virtPath.c_str());
     EnsureVirtualPath(virtPath);
     VL_UNICODE_STRING vus; MakeUStr(&vus, virtPath);
@@ -5342,8 +5383,13 @@ static NTSTATUS NTAPI Hook_NtLoadKey2(
     VL_DBG(L"Hook_NtLoadKey2: flags=0x%X target=%s", Flags, fullPath.c_str());
 
     std::wstring virtPath;
-    if (!g_RegEnabled || !LogicalToVirtual(fullPath, virtPath))
+    if (!g_RegEnabled) return Real_NtLoadKey2(TargetKey, SourceFile, Flags);
+    if (!LogicalToVirtual(fullPath, virtPath)) {
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
         return Real_NtLoadKey2(TargetKey, SourceFile, Flags);
+    }
 
     VL_DBG(L"Hook_NtLoadKey2: REDIRECT target -> %s", virtPath.c_str());
     EnsureVirtualPath(virtPath);
@@ -5364,10 +5410,17 @@ static NTSTATUS NTAPI Hook_NtLoadKeyEx(
     VL_DBG(L"Hook_NtLoadKeyEx: flags=0x%X target=%s", Flags, fullPath.c_str());
 
     std::wstring virtPath;
-    if (!g_RegEnabled || !LogicalToVirtual(fullPath, virtPath))
+    if (!g_RegEnabled) return Real_NtLoadKeyEx(TargetKey, SourceFile, Flags,
+                                 TrustClassKey, Event, DesiredAccess,
+                                 RootHandle, Reserved);
+    if (!LogicalToVirtual(fullPath, virtPath)) {
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
         return Real_NtLoadKeyEx(TargetKey, SourceFile, Flags,
                                  TrustClassKey, Event, DesiredAccess,
                                  RootHandle, Reserved);
+    }
 
     VL_DBG(L"Hook_NtLoadKeyEx: REDIRECT target -> %s", virtPath.c_str());
     EnsureVirtualPath(virtPath);
@@ -5481,8 +5534,13 @@ static NTSTATUS NTAPI Hook_NtUnloadKey(PVL_OBJECT_ATTRIBUTES TargetKey) {
     VL_DBG(L"Hook_NtUnloadKey: target=%s", fullPath.c_str());
 
     std::wstring virtPath;
-    if (!g_RegEnabled || !LogicalToVirtual(fullPath, virtPath))
+    if (!g_RegEnabled) return Real_NtUnloadKey(TargetKey);
+    if (!LogicalToVirtual(fullPath, virtPath)) {
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
         return Real_NtUnloadKey(TargetKey);
+    }
 
     VL_DBG(L"Hook_NtUnloadKey: REDIRECT target -> %s", virtPath.c_str());
     VL_UNICODE_STRING vus; MakeUStr(&vus, virtPath);
@@ -5506,10 +5564,17 @@ static NTSTATUS NTAPI Hook_NtLoadKey3(
     VL_DBG(L"Hook_NtLoadKey3: flags=0x%X extParamCount=%u target=%s",
            Flags, ExtendedParameterCount, fullPath.c_str());
     std::wstring virtPath;
-    if (!g_RegEnabled || !LogicalToVirtual(fullPath, virtPath))
+    if (!g_RegEnabled) return Real_NtLoadKey3(TargetKey, SourceFile, Flags,
+                                ExtendedParameters, ExtendedParameterCount,
+                                DesiredAccess, RootHandle, Reserved);
+    if (!LogicalToVirtual(fullPath, virtPath)) {
+        if (g_UseManagedHive && IsLogicalPathInScope(fullPath) &&
+            InterlockedCompareExchange(&g_HiveInitError, 0, 0) != 0)
+            return VL_STATUS_ACCESS_DENIED;
         return Real_NtLoadKey3(TargetKey, SourceFile, Flags,
                                 ExtendedParameters, ExtendedParameterCount,
                                 DesiredAccess, RootHandle, Reserved);
+    }
     VL_DBG(L"Hook_NtLoadKey3: REDIRECT target -> %s", virtPath.c_str());
     EnsureVirtualPath(virtPath);
     VL_UNICODE_STRING vus; MakeUStr(&vus, virtPath);
@@ -9257,6 +9322,7 @@ static void InstallHooks() {
     // Always needed
     VL_GETPROC(ntdll, NtClose);
     VL_GETPROC(ntdll, NtQueryObject);
+    VL_GETPROC(k32,   ExitProcess);
     VL_GETPROC(k32,   CreateProcessW);
     VL_GETPROC(k32,   CreateProcessA);
     // NtCreateUserProcess: present on Vista+.  Browsers / Electron apps call
@@ -9380,6 +9446,7 @@ static void InstallHooks() {
     DetourUpdateThread(GetCurrentThread());
 
     // Always
+    VL_ATTACH(ExitProcess);
     VL_ATTACH_NT(NtClose);
     VL_ATTACH(CreateProcessW);
     VL_ATTACH(CreateProcessA);
@@ -9453,6 +9520,7 @@ static void UninstallHooks() {
     DetourTransactionBegin();
     DetourUpdateThread(GetCurrentThread());
 
+    VL_DETACH(ExitProcess);
     VL_DETACH(NtClose);
     VL_DETACH(CreateProcessW);
     VL_DETACH(CreateProcessA);
@@ -9517,6 +9585,45 @@ static void UninstallHooks() {
     }
 
     DetourTransactionCommit();
+}
+
+// Flush the DLL-owned hive on orderly ExitProcess. This is outside DllMain's
+// loader lock. Tracked virtual handles are closed because the process is
+// terminating; then the manager flushes and closes/unloads its hive root.
+static void FlushHiveBeforeExit()
+{
+    if (!g_UseManagedHive || !g_HiveManager.IsReady()) return;
+    if (InterlockedCompareExchange(&g_HiveExitStarted, 1, 0) != 0) return;
+
+    bool wasReentrant = IsReentrant();
+    SetReentrant(true);
+
+    EnterCriticalSection(&g_KeyMapLock);
+    for (std::map<HANDLE,VirtKeyEntry>::iterator it = g_KeyMap.begin();
+         it != g_KeyMap.end(); ++it)
+    {
+        HANDLE returned = it->first;
+        if (returned) Real_NtClose(returned);
+        if (it->second.hVirt && it->second.hVirt != returned)
+            Real_NtClose(it->second.hVirt);
+        if (it->second.hReal && it->second.hReal != returned &&
+            it->second.hReal != it->second.hVirt)
+            Real_NtClose(it->second.hReal);
+    }
+    g_KeyMap.clear();
+    g_SubkeyEnumCache.clear();
+    LeaveCriticalSection(&g_KeyMapLock);
+
+    if (!g_HiveManager.Shutdown(true))
+        VL_DBG(L"Final hive flush/unload failed: error=%u", g_HiveManager.LastError());
+
+    SetReentrant(wasReentrant);
+}
+
+static VOID WINAPI Hook_ExitProcess(UINT exitCode)
+{
+    FlushHiveBeforeExit();
+    Real_ExitProcess(exitCode);
 }
 
 // ============================================================
