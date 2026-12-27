@@ -11,7 +11,10 @@ try {
     }
 
     New-LocalUser -Name $userName -Password $securePassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
-    Add-LocalGroupMember -Group "Users" -Member $userName
+    $userGroupMembers = Get-LocalGroupMember -Group "Users"
+    if (-not ($userGroupMembers | Where-Object { $_.Name -like ("*\\" + $userName) })) {
+        Add-LocalGroupMember -Group "Users" -Member $userName
+    }
 
     # The test account only needs to read the checked-out binaries and scripts.
     & icacls $env:GITHUB_WORKSPACE /grant "*S-1-5-32-545:(OI)(CI)RX" /T /C | Out-Null
