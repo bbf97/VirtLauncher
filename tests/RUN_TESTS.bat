@@ -3,21 +3,20 @@ setlocal EnableExtensions
 set "ROOT=%~dp0.."
 set "TESTDIR=%~dp0"
 set "BIN=%TESTDIR%build"
-set "HOOK=%ROOT%\\build"
+set "HOOK=%ROOT%\build"
 if not exist "%BIN%\RegistryHiveTest32.exe" (
     echo ERROR: Run BUILD_TESTS.bat first.
-    exit /b 1
-)
-if not exist "%HOOK%\VirtHook32.dll" (
-    echo ERROR: Build VirtHook32.dll and VirtHook64.dll first with the repository BUILD.bat.
     exit /b 1
 )
 if not exist "%BIN%\RegistryHiveTest64.exe" (
     echo ERROR: x64 test executable is missing.
     exit /b 1
 )
-
-if not exist "%HOOK%\\VirtHook64.dll" (
+if not exist "%HOOK%\VirtHook32.dll" (
+    echo ERROR: VirtHook32.dll is missing from the build directory.
+    exit /b 1
+)
+if not exist "%HOOK%\VirtHook64.dll" (
     echo ERROR: VirtHook64.dll is missing from the build directory.
     exit /b 1
 )
@@ -40,9 +39,10 @@ if /i "%VIRTHOOK_TEST_APPKEY_ONLY%"=="1" (
     echo MOUNT tests skipped by VIRTHOOK_TEST_APPKEY_ONLY.
     exit /b 0
 )
-net session >nul 2>&1
+
+powershell -NoProfile -Command "$p=New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent()); if($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){exit 0}else{exit 1}"
 if errorlevel 1 (
-    echo MOUNT tests skipped: run this script elevated to test administrator MOUNT mode.
+    echo MOUNT tests skipped: current process is not elevated.
     exit /b 0
 )
 
@@ -59,35 +59,39 @@ exit /b 0
 
 :run_appkey
 set "HIVE=%TEMP%\VirtHook_%TEST_ID%_shared_appkey.hiv"
-echo [APPKEY] x86 writes its logical HKCU/HKLM Software keys...
-"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey write "%TEST_ID%"
+echo [APPKEY] x86 writes...
+call :run_one "%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey write
 if errorlevel 1 exit /b 1
 echo [APPKEY] x64 writes the SAME logical key path...
-"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey write "%TEST_ID%"
+call :run_one "%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey write
 if errorlevel 1 exit /b 1
-echo [APPKEY] x86 verifies its data after both processes exited...
-"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey verify "%TEST_ID%"
+echo [APPKEY] x86 verifies shared HKCU and isolated HKLM data...
+call :run_one "%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" appkey verify
 if errorlevel 1 exit /b 1
-echo [APPKEY] x64 verifies its data...
-"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey verify "%TEST_ID%"
+echo [APPKEY] x64 verifies shared HKCU and isolated HKLM data...
+call :run_one "%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" appkey verify
 if errorlevel 1 exit /b 1
 exit /b 0
 
 :run_mount
 set "HIVE=%TEMP%\VirtHook_%TEST_ID%_shared_mount.hiv"
 echo [MOUNT] x86 writes...
-"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount write "%TEST_ID%"
+call :run_one "%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount write
 if errorlevel 1 exit /b 1
 echo [MOUNT] x64 writes the SAME logical key path...
-"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount write "%TEST_ID%"
+call :run_one "%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount write
 if errorlevel 1 exit /b 1
-echo [MOUNT] x86 verifies its data...
-"%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount verify "%TEST_ID%"
+echo [MOUNT] x86 verifies...
+call :run_one "%BIN%\RegistryHiveTest32.exe" "%HOOK%\VirtHook32.dll" "%HIVE%" mount verify
 if errorlevel 1 exit /b 1
-echo [MOUNT] x64 verifies its data...
-"%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount verify "%TEST_ID%"
+echo [MOUNT] x64 verifies...
+call :run_one "%BIN%\RegistryHiveTest64.exe" "%HOOK%\VirtHook64.dll" "%HIVE%" mount verify
 if errorlevel 1 exit /b 1
 exit /b 0
+
+:run_one
+powershell -NoProfile -ExecutionPolicy Bypass -File "%TESTDIR%RunOneTest.ps1" -Exe "%~1" -Dll "%~2" -Hive "%~3" -Mode "%~4" -Action "%~5" -TestId "%TEST_ID%" -TimeoutSeconds 30
+exit /b %ERRORLEVEL%
 
 :check_real
 for %%V in (32 64) do (
