@@ -1,0 +1,264 @@
+// VirtHook-owned persistent registry hive manager.
+// Supports private application hives (non-admin) and HKU-mounted hives (admin).
+#ifndef VIRTHOOK_HIVE_MANAGER_H
+#define VIRTHOOK_HIVE_MANAGER_H
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <sddl.h>
+#include <string>
+#include <wchar.h>
+#include <wctype.h>
+
+class VirtHookHiveManager {
+public:
+    enum Mode {
+        MODE_NONE = 0,
+        MODE_APPKEY,
+        MODE_MOUNT
+    };
+
+    VirtHookHiveManager()
+        : root_(NULL), mode_(MODE_NONE), mountedByThisProcess_(false),
+          lastError_(ERROR_SUCCESS) {}
+
+    DWORD LastError() const { return lastError_; }
+    Mode GetMode() const { return mode_; }
+    HKEY GetRoot() const { return root_; }
+    bool IsReady() const { return root_ != NULL && mode_ != MODE_NONE; }
+    bool IsAppKey() const { return mode_ == MODE_APPKEY; }
+    bool IsMounted() const { return mode_ == MODE_MOUNT; }
+    const std::wstring& GetHivePath() const { return hivePath_; }
+    const std::wstring& GetMountSubKey() const { return mountSubKey_; }
+
+    std::wstring GetNtBase() const {
+        if (mode_ == MODE_MOUNT)
+            return L"\\Registry\\User\\" + mountSubKey_;
+        if (mode_ == MODE_APPKEY)
+            return L"\\Registry\\VirtHookAppHive";
+        return L"";
+    }
+
+    // requestedMode: "auto", "appkey", or "mount".
+    // Auto uses MOUNT for an elevated administrator when its required
+    // privileges are available; otherwise it uses APPKEY.
+    bool Initialize(const std::wstring& hivePath,
+                    const std::wstring& userSid,
+                    const std::wstring& requestedMode) {
+        if (IsReady()) return true;
+        hivePath_ = hivePath;
+        if (hivePath_.empty() || userSid.empty()) {
+            lastError_ = ERROR_INVALID_PARAMETER;
+            return false;
+        }
+
+        std::wstring mode = requestedMode;
+        for (size_t i = 0; i < mode.size(); ++i)
+            mode[i] = (WCHAR)towlower(mode[i]);
+
+        if (mode.empty() || mode == L"auto") {
+            if (IsElevated() && TryMount(userSid)) return true;
+            return TryAppKey();
+        }
+        if (mode == L"appkey") return TryAppKey();
+        if (mode == L"mount") {
+            if (TryMount(userSid)) return true;
+            return false;
+        }
+
+        lastError_ = ERROR_INVALID_PARAMETER;
+        return false;
+    }
+
+    // Flush before normal process exit. RegFlushKey is intentionally not
+    // called on every write because it blocks registry activity system-wide.
+    bool Flush() {
+        if (!root_) {
+            lastError_ = ERROR_INVALID_HANDLE;
+            return false;
+        }
+        LONG rc = RegFlushKey(root_);
+        lastError_ = (DWORD)rc;
+        return rc == ERROR_SUCCESS;
+    }
+
+    // Call only after the hook has closed its tracked virtual handles.
+    // APPKEY unloads automatically when all hive handles are closed.
+    // MOUNT is explicitly unloaded only when this instance mounted it.
+    bool Shutdown(bool flushFirst) {
+        if (!root_) return true;
+        if (flushFirst && !Flush()) return false;
+
+        HKEY root = root_;
+        root_ = NULL;
+        LONG closeRc = RegCloseKey(root);
+        if (closeRc != ERROR_SUCCESS) {
+            lastError_ = (DWORD)closeRc;
+            return false;
+        }
+
+        if (mode_ == MODE_MOUNT && mountedByThisProcess_) {
+            LONG unloadRc = RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            if (unloadRc != ERROR_SUCCESS) {
+                lastError_ = (DWORD)unloadRc;
+                // The hive remains mounted. Do not delete or replace its file.
+                return false;
+            }
+        }
+
+        mode_ = MODE_NONE;
+        mountedByThisProcess_ = false;
+        lastError_ = ERROR_SUCCESS;
+        return true;
+    }
+
+    static std::wstring GetDefaultHivePath() {
+        wchar_t exePath[MAX_PATH * 4] = {};
+        DWORD n = GetModuleFileNameW(NULL, exePath, (DWORD)(sizeof(exePath) / sizeof(exePath[0])));
+        if (!n || n >= sizeof(exePath) / sizeof(exePath[0])) return L"";
+        std::wstring path(exePath, n);
+        size_t slash = path.find_last_of(L"\\/");
+        size_t dot = path.find_last_of(L'.');
+        if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash))
+            path += L".hiv";
+        else
+            path.replace(dot, std::wstring::npos, L".hiv");
+        return path;
+    }
+
+    static std::wstring GetCurrentUserSid() {
+        HANDLE token = NULL;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            return L"";
+        DWORD needed = 0;
+        GetTokenInformation(token, TokenUser, NULL, 0, &needed);
+        if (!needed) {
+            CloseHandle(token);
+            return L"";
+        }
+        BYTE* buffer = new BYTE[needed];
+        if (!GetTokenInformation(token, TokenUser, buffer, needed, &needed)) {
+            delete[] buffer;
+            CloseHandle(token);
+            return L"";
+        }
+        CloseHandle(token);
+
+        LPWSTR sidText = NULL;
+        TOKEN_USER* user = reinterpret_cast<TOKEN_USER*>(buffer);
+        std::wstring result;
+        if (ConvertSidToStringSidW(user->User.Sid, &sidText) && sidText) {
+            result = sidText;
+            LocalFree(sidText);
+        }
+        delete[] buffer;
+        return result;
+    }
+
+private:
+    HKEY root_;
+    Mode mode_;
+    bool mountedByThisProcess_;
+    DWORD lastError_;
+    std::wstring hivePath_;
+    std::wstring mountSubKey_;
+
+    static bool IsElevated() {
+        HANDLE token = NULL;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            return false;
+        TOKEN_ELEVATION elevation = {};
+        DWORD returned = 0;
+        BOOL ok = GetTokenInformation(token, TokenElevation,
+                                      &elevation, sizeof(elevation), &returned);
+        CloseHandle(token);
+        return ok && elevation.TokenIsElevated != 0;
+    }
+
+    static unsigned __int64 HashPath(const std::wstring& path) {
+        unsigned __int64 hash = 1469598103934665603ULL;
+        for (size_t i = 0; i < path.size(); ++i) {
+            WCHAR ch = (WCHAR)towlower(path[i]);
+            hash ^= (unsigned __int64)ch;
+            hash *= 1099511628211ULL;
+        }
+        return hash;
+    }
+
+    bool EnablePrivilege(const wchar_t* name) {
+        HANDLE token = NULL;
+        if (!OpenProcessToken(GetCurrentProcess(),
+                              TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+            lastError_ = GetLastError();
+            return false;
+        }
+        TOKEN_PRIVILEGES tp = {};
+        tp.PrivilegeCount = 1;
+        if (!LookupPrivilegeValueW(NULL, name, &tp.Privileges[0].Luid)) {
+            lastError_ = GetLastError();
+            CloseHandle(token);
+            return false;
+        }
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        SetLastError(ERROR_SUCCESS);
+        BOOL ok = AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), NULL, NULL);
+        DWORD error = GetLastError();
+        CloseHandle(token);
+        if (!ok || error == ERROR_NOT_ALL_ASSIGNED) {
+            lastError_ = error ? error : ERROR_PRIVILEGE_NOT_HELD;
+            return false;
+        }
+        return true;
+    }
+
+    bool TryAppKey() {
+        HKEY root = NULL;
+        LONG rc = RegLoadAppKeyW(hivePath_.c_str(), &root,
+                                 KEY_ALL_ACCESS, 0, 0);
+        if (rc != ERROR_SUCCESS) {
+            lastError_ = (DWORD)rc;
+            return false;
+        }
+        root_ = root;
+        mode_ = MODE_APPKEY;
+        mountedByThisProcess_ = false;
+        lastError_ = ERROR_SUCCESS;
+        return true;
+    }
+
+    bool TryMount(const std::wstring& userSid) {
+        if (!EnablePrivilege(SE_RESTORE_NAME) ||
+            !EnablePrivilege(SE_BACKUP_NAME))
+            return false;
+
+        wchar_t hashText[32] = {};
+        _snwprintf(hashText, 31, L"%016I64X", HashPath(hivePath_));
+        hashText[31] = L'\0';
+        mountSubKey_ = userSid + L"\\VirtHook_" + hashText;
+
+        LONG rc = RegLoadKeyW(HKEY_USERS, mountSubKey_.c_str(), hivePath_.c_str());
+        if (rc != ERROR_SUCCESS) {
+            lastError_ = (DWORD)rc;
+            return false;
+        }
+
+        HKEY root = NULL;
+        rc = RegOpenKeyExW(HKEY_USERS, mountSubKey_.c_str(), 0,
+                           KEY_ALL_ACCESS, &root);
+        if (rc != ERROR_SUCCESS) {
+            lastError_ = (DWORD)rc;
+            RegUnLoadKeyW(HKEY_USERS, mountSubKey_.c_str());
+            return false;
+        }
+
+        root_ = root;
+        mode_ = MODE_MOUNT;
+        mountedByThisProcess_ = true;
+        lastError_ = ERROR_SUCCESS;
+        return true;
+    }
+};
+
+#endif // VIRTHOOK_HIVE_MANAGER_H
