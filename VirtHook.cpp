@@ -679,6 +679,7 @@ typedef NTSTATUS (NTAPI *PfnNtSetInformationKey)  (HANDLE, ULONG, PVOID, ULONG);
 typedef NTSTATUS (NTAPI *PfnNtUnloadKey)          (PVL_OBJECT_ATTRIBUTES);
 typedef NTSTATUS (NTAPI *PfnNtLoadKey3)           (PVL_OBJECT_ATTRIBUTES, PVL_OBJECT_ATTRIBUTES, ULONG, PVOID, ULONG, ULONG, HANDLE, PVOID);
 typedef NTSTATUS (NTAPI *PfnNtClose)              (HANDLE);
+typedef NTSTATUS (NTAPI *PfnNtTerminateProcess)    (HANDLE, NTSTATUS);
 typedef NTSTATUS (NTAPI *PfnNtQueryObject)        (HANDLE, ULONG, PVOID, ULONG, PULONG);
 
 // ---- Files ----
@@ -780,6 +781,9 @@ static PfnNtSetInformationKey     Real_NtSetInformationKey;
 static PfnNtUnloadKey             Real_NtUnloadKey;
 static PfnNtLoadKey3              Real_NtLoadKey3;
 static PfnNtClose                 Real_NtClose;
+static PfnNtTerminateProcess       Real_NtTerminateProcess;
+static NTSTATUS NTAPI Hook_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus);
+static void FlushHiveBeforeExit();
 static PfnNtQueryObject           Real_NtQueryObject;
 
 // ----- Files -----
@@ -9343,6 +9347,7 @@ static void InstallHooks() {
 
     // Always needed
     VL_GETPROC(ntdll, NtClose);
+    VL_GETPROC(ntdll, NtTerminateProcess);
     VL_GETPROC(ntdll, NtQueryObject);
     VL_GETPROC(k32,   ExitProcess);
     VL_GETPROC(k32,   CreateProcessW);
@@ -9469,6 +9474,7 @@ static void InstallHooks() {
 
     // Always
     VL_ATTACH(ExitProcess);
+    VL_ATTACH_NT(NtTerminateProcess);
     VL_ATTACH_NT(NtClose);
     VL_ATTACH(CreateProcessW);
     VL_ATTACH(CreateProcessA);
@@ -9543,6 +9549,7 @@ static void UninstallHooks() {
     DetourUpdateThread(GetCurrentThread());
 
     VL_DETACH(ExitProcess);
+    if (Real_NtTerminateProcess) VL_DETACH(NtTerminateProcess);
     VL_DETACH(NtClose);
     VL_DETACH(CreateProcessW);
     VL_DETACH(CreateProcessA);
@@ -9646,6 +9653,20 @@ static VOID WINAPI Hook_ExitProcess(UINT exitCode)
 {
     FlushHiveBeforeExit();
     Real_ExitProcess(exitCode);
+}
+
+static NTSTATUS NTAPI Hook_NtTerminateProcess(HANDLE ProcessHandle,
+                                               NTSTATUS ExitStatus)
+{
+    bool targetsCurrentProcess = (ProcessHandle == (HANDLE)(LONG_PTR)-1 ||
+                                  ProcessHandle == GetCurrentProcess());
+    if (!targetsCurrentProcess && ProcessHandle) {
+        DWORD pid = GetProcessId(ProcessHandle);
+        targetsCurrentProcess = (pid != 0 && pid == GetCurrentProcessId());
+    }
+    if (targetsCurrentProcess)
+        FlushHiveBeforeExit();
+    return Real_NtTerminateProcess(ProcessHandle, ExitStatus);
 }
 
 // ============================================================
