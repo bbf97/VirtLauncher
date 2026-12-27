@@ -7,6 +7,11 @@ del /Q build\*.exe build\*.dll 2>nul
 set "DETOURS_PATH=%~dp0detours"
 set "SRCDIR=%~dp0"
 
+:: Modern MSVC needs the legacy stdio compatibility library when linking
+:: bundled Detours binaries built with an older CRT. VS2010 has no such lib.
+set "DETOURS_CRT_COMPAT="
+if exist "%VCToolsInstallDir%lib\x86\legacy_stdio_definitions.lib" set "DETOURS_CRT_COMPAT=legacy_stdio_definitions.lib"
+
 if not exist "%DETOURS_PATH%\include\detours.h" (
     echo ERROR: Detours not found at %DETOURS_PATH%
     pause & exit /b 1
@@ -42,11 +47,11 @@ echo ============================================================
     echo call "%VCVARS%" x86
     echo cd /D "%SRCDIR%"
     echo echo --- cl x86: VirtHook32.dll ---
-    echo cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:VirtHook32.dll /I"%DETOURS_PATH%\include" /link /OUT:VirtHook32.dll "%DETOURS_PATH%\lib.X86\detours.lib" user32.lib advapi32.lib
+    echo cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:VirtHook32.dll /I"%DETOURS_PATH%\include" /link /OUT:VirtHook32.dll "%DETOURS_PATH%\lib.X86\detours.lib" user32.lib advapi32.lib %DETOURS_CRT_COMPAT%
     echo if errorlevel 1 exit /b 1
     
     echo echo --- cl x86: VirtLauncher32.exe ---
-    echo cl /nologo /EHsc /O2 /MD /W3 VirtLauncher.cpp /Fe:VirtLauncher32.exe /I"%DETOURS_PATH%\include" /link /SUBSYSTEM:CONSOLE /OUT:VirtLauncher32.exe "%DETOURS_PATH%\lib.X86\detours.lib" shlwapi.lib advapi32.lib
+    echo cl /nologo /EHsc /O2 /MD /W3 VirtLauncher.cpp /Fe:VirtLauncher32.exe /I"%DETOURS_PATH%\include" /link /SUBSYSTEM:CONSOLE /OUT:VirtLauncher32.exe "%DETOURS_PATH%\lib.X86\detours.lib" shlwapi.lib advapi32.lib %DETOURS_CRT_COMPAT%
     echo if errorlevel 1 exit /b 1
 ) > "%SRCDIR%_build_x86.bat"
 
@@ -58,11 +63,11 @@ echo ============================================================
     echo call "%VCVARS%" x64
     echo cd /D "%SRCDIR%"
     echo echo --- cl x64: VirtHook64.dll ---
-    echo cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:VirtHook64.dll /I"%DETOURS_PATH%\include" /link /OUT:VirtHook64.dll "%DETOURS_PATH%\lib.X64\detours.lib" user32.lib advapi32.lib
+    echo cl /nologo /EHsc /O2 /MT /W3 /LD VirtHook.cpp /Fe:VirtHook64.dll /I"%DETOURS_PATH%\include" /link /OUT:VirtHook64.dll "%DETOURS_PATH%\lib.X64\detours.lib" user32.lib advapi32.lib %DETOURS_CRT_COMPAT%
     echo if errorlevel 1 exit /b 1
     
     echo echo --- cl x64: VirtLauncher64.exe ---
-    echo cl /nologo /EHsc /O2 /MD /W3 VirtLauncher.cpp /Fe:VirtLauncher64.exe /I"%DETOURS_PATH%\include" /link /SUBSYSTEM:CONSOLE /OUT:VirtLauncher64.exe "%DETOURS_PATH%\lib.X64\detours.lib" shlwapi.lib advapi32.lib
+    echo cl /nologo /EHsc /O2 /MD /W3 VirtLauncher.cpp /Fe:VirtLauncher64.exe /I"%DETOURS_PATH%\include" /link /SUBSYSTEM:CONSOLE /OUT:VirtLauncher64.exe "%DETOURS_PATH%\lib.X64\detours.lib" shlwapi.lib advapi32.lib %DETOURS_CRT_COMPAT%
     echo if errorlevel 1 exit /b 1
 ) > "%SRCDIR%_build_x64.bat"
 
