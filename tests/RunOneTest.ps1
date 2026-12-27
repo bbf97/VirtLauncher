@@ -10,16 +10,33 @@ param(
 
 $arguments = '"' + $Dll + '" "' + $Hive + '" ' + $Mode + ' ' + $Action + ' ' + $TestId
 Write-Host ("Starting {0} {1}: {2}" -f $Mode, $Action, $Exe)
-$process = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru -NoNewWindow
+
+$startInfo = New-Object System.Diagnostics.ProcessStartInfo
+$startInfo.FileName = $Exe
+$startInfo.Arguments = $arguments
+$startInfo.UseShellExecute = $false
+$startInfo.CreateNoWindow = $false
+
+$process = New-Object System.Diagnostics.Process
+$process.StartInfo = $startInfo
+if (-not $process.Start()) {
+    Write-Error ("Unable to start {0}" -f $Exe)
+    exit 126
+}
+
 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
     Write-Error ("TIMEOUT: {0} {1} did not exit within {2}s (PID {3})" -f $Mode, $Action, $TimeoutSeconds, $process.Id)
-    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    try { $process.Kill() } catch {}
     exit 124
 }
+
 $process.Refresh()
-if ($process.ExitCode -ne 0) {
-    Write-Error ("FAILED: {0} {1} returned exit code {2}" -f $Mode, $Action, $process.ExitCode)
-    exit $process.ExitCode
+$exitCode = $process.ExitCode
+Write-Host ("Process exited with code {0}" -f $exitCode)
+if ($exitCode -ne 0) {
+    Write-Error ("FAILED: {0} {1} returned exit code {2}" -f $Mode, $Action, $exitCode)
+    exit $exitCode
 }
+
 Write-Host ("Completed {0} {1} successfully." -f $Mode, $Action)
 exit 0
