@@ -5,7 +5,8 @@ set "TESTDIR=%~dp0"
 if not exist "%TESTDIR%build" mkdir "%TESTDIR%build"
 
 set "VCVARS="
-if exist "%VS100COMNTOOLS%..\..\VC\vcvarsall.bat" set "VCVARS=%VS100COMNTOOLS%..\..\VC\vcvarsall.bat"
+if defined VSINSTALLDIR if exist "%VSINSTALLDIR%VC\Auxiliary\Build\vcvarsall.bat" set "VCVARS=%VSINSTALLDIR%VC\Auxiliary\Build\vcvarsall.bat"
+if "%VCVARS%"=="" if exist "%VS100COMNTOOLS%..\..\VC\vcvarsall.bat" set "VCVARS=%VS100COMNTOOLS%..\..\VC\vcvarsall.bat"
 for /f "usebackq tokens=*" %%i in (`where vcvarsall.bat 2^>nul`) do (
     if not defined VCVARS set "VCVARS=%%i"
 )
