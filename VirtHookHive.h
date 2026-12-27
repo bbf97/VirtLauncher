@@ -307,10 +307,10 @@ private:
         // stall when called from the registry interception path. These two
         // privilege LUIDs are fixed by Windows.
         if (_wcsicmp(name, L"SeBackupPrivilege") == 0) {
-            tp.Privileges[0].Luid.LowPart = SE_BACKUP_PRIVILEGE;
+            tp.Privileges[0].Luid.LowPart = 17L; // SeBackupPrivilege
             tp.Privileges[0].Luid.HighPart = 0;
         } else if (_wcsicmp(name, L"SeRestorePrivilege") == 0) {
-            tp.Privileges[0].Luid.LowPart = SE_RESTORE_PRIVILEGE;
+            tp.Privileges[0].Luid.LowPart = 18L; // SeRestorePrivilege
             tp.Privileges[0].Luid.HighPart = 0;
         } else {
             if (!LookupPrivilegeValueW(NULL, name, &tp.Privileges[0].Luid)) {
