@@ -48,5 +48,4 @@ jobs:
       - name: Run APPKEY persistence and isolation tests
         shell: cmd
         run: |
-          set VIRTHOOK_TEST_APPKEY_ONLY=1
           call tests\RUN_TESTS.bat
