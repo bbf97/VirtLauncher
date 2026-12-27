@@ -28,6 +28,34 @@ public:
         : root_(NULL), mode_(MODE_NONE), mountedByThisProcess_(false),
           lastError_(ERROR_SUCCESS) {}
 
+    static void Trace(const wchar_t* message) {
+        wchar_t path[MAX_PATH * 4] = {};
+        DWORD length = GetEnvironmentVariableW(L"VIRTHOOK_HIVE_TRACE",
+            path, (DWORD)(sizeof(path) / sizeof(path[0])));
+        if (!length || length >= sizeof(path) / sizeof(path[0])) return;
+
+        HANDLE file = CreateFileW(path, FILE_APPEND_DATA,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file == INVALID_HANDLE_VALUE) return;
+
+        SYSTEMTIME now = {};
+        GetLocalTime(&now);
+        wchar_t line[1024] = {};
+        int chars = _snwprintf(line, 1023,
+            L"%02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
+            now.wHour, now.wMinute, now.wSecond, now.wMilliseconds,
+            GetCurrentProcessId(), GetCurrentThreadId(),
+            message ? message : L"");
+        line[1023] = L'\0';
+        if (chars > 0) {
+            DWORD written = 0;
+            WriteFile(file, line, (DWORD)(wcslen(line) * sizeof(WCHAR)),
+                      &written, NULL);
+        }
+        CloseHandle(file);
+    }
+
     DWORD LastError() const { return lastError_; }
     Mode GetMode() const { return mode_; }
     HKEY GetRoot() const { return root_; }
@@ -171,7 +199,8 @@ public:
             BOOL dirCreated = CreateDirectoryW(userDir.c_str(), NULL);
             DWORD dirError = dirCreated ? ERROR_SUCCESS : GetLastError();
             if (dirCreated || dirError == ERROR_ALREADY_EXISTS) {
-                wchar_t hashText[32] = {};
+                Trace(L"TryMount: privileges enabled; preparing mount");
+        wchar_t hashText[32] = {};
                 _snwprintf(hashText, 31, L"%016I64X", HashPath(exe));
                 hashText[31] = L'\0';
                 std::wstring uniqueName = fileName;
@@ -273,6 +302,7 @@ private:
     }
 
     bool TryAppKey() {
+        Trace(L"TryAppKey: enter");
         HKEY root = NULL;
         LONG rc = RegLoadAppKeyW(hivePath_.c_str(), &root,
                                  KEY_ALL_ACCESS, 0, 0);
@@ -282,12 +312,15 @@ private:
         }
         root_ = root;
         mode_ = MODE_APPKEY;
+        Trace(L"TryAppKey: RegLoadAppKey succeeded");
         mountedByThisProcess_ = false;
         lastError_ = ERROR_SUCCESS;
         return true;
     }
 
     bool TryMount(const std::wstring& userSid) {
+        Trace(L"TryMount: enter");
+        Trace(L"TryMount: enabling privileges");
         if (!EnablePrivilege(L"SeRestorePrivilege") ||
             !EnablePrivilege(L"SeBackupPrivilege"))
             return false;
@@ -303,6 +336,7 @@ private:
                 return false;
             }
 
+            Trace(L"TryMount: creating initial hive with APPKEY");
             HKEY seedRoot = NULL;
             LONG seedRc = RegLoadAppKeyW(hivePath_.c_str(), &seedRoot,
                                          KEY_ALL_ACCESS, 0, 0);
@@ -310,8 +344,11 @@ private:
                 lastError_ = (DWORD)seedRc;
                 return false;
             }
+            Trace(L"TryMount: seed APPKEY loaded; flushing");
             LONG flushRc = RegFlushKey(seedRoot);
+            Trace(L"TryMount: seed flushed; closing APPKEY root");
             LONG closeRc = RegCloseKey(seedRoot);
+            Trace(L"TryMount: seed APPKEY root closed");
             if (flushRc != ERROR_SUCCESS) {
                 lastError_ = (DWORD)flushRc;
                 return false;
@@ -327,12 +364,15 @@ private:
         hashText[31] = L'\0';
         mountSubKey_ = userSid + L"\\VirtHook_" + hashText;
 
+        Trace(L"TryMount: calling RegLoadKeyW");
         LONG rc = RegLoadKeyW(HKEY_USERS, mountSubKey_.c_str(), hivePath_.c_str());
+        Trace(L"TryMount: RegLoadKeyW returned");
         if (rc != ERROR_SUCCESS) {
             lastError_ = (DWORD)rc;
             return false;
         }
 
+        Trace(L"TryMount: opening mounted hive root");
         HKEY root = NULL;
         rc = RegOpenKeyExW(HKEY_USERS, mountSubKey_.c_str(), 0,
                            KEY_ALL_ACCESS, &root);
@@ -344,6 +384,7 @@ private:
 
         root_ = root;
         mode_ = MODE_MOUNT;
+        Trace(L"TryMount: mount initialized");
         mountedByThisProcess_ = true;
         lastError_ = ERROR_SUCCESS;
         return true;
