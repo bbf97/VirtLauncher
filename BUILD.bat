@@ -7,10 +7,6 @@ del /Q build\*.exe build\*.dll 2>nul
 set "DETOURS_PATH=%~dp0detours"
 set "SRCDIR=%~dp0"
 
-:: Modern MSVC needs the legacy stdio compatibility library when linking
-:: bundled Detours binaries built with an older CRT. VS2010 has no such lib.
-set "DETOURS_CRT_COMPAT="
-if exist "%VCToolsInstallDir%lib\x86\legacy_stdio_definitions.lib" set "DETOURS_CRT_COMPAT=legacy_stdio_definitions.lib"
 
 if not exist "%DETOURS_PATH%\include\detours.h" (
     echo ERROR: Detours not found at %DETOURS_PATH%
@@ -31,6 +27,15 @@ if "%VCVARS%"=="" (
     echo ERROR: vcvarsall.bat not found.
     pause & exit /b 1
 )
+
+:: Prime the toolchain environment so we can detect the optional CRT shim.
+call "%VCVARS%" x86
+if errorlevel 1 (
+    echo ERROR: vcvarsall.bat failed.
+    pause & exit /b 1
+)
+set "DETOURS_CRT_COMPAT="
+if exist "%VCToolsInstallDir%lib\x86\legacy_stdio_definitions.lib" set "DETOURS_CRT_COMPAT=legacy_stdio_definitions.lib"
 
 echo ============================================================
 echo  VirtLauncher Build v6
