@@ -3,7 +3,7 @@ setlocal EnableExtensions
 set "ROOT=%~dp0.."
 set "TESTDIR=%~dp0"
 set "BIN=%TESTDIR%build"
-set "HOOK=%ROOT%build"
+set "HOOK=%ROOT%\\build"
 if not exist "%BIN%\RegistryHiveTest32.exe" (
     echo ERROR: Run BUILD_TESTS.bat first.
     exit /b 1
