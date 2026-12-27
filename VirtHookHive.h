@@ -35,13 +35,13 @@ public:
 
     static void SetTracePath(const wchar_t* path) {
         wchar_t* destination = TracePathBuffer();
-        destination[0] = L'\\0';
+        destination[0] = L'\0';
         if (!path) return;
         size_t count = wcslen(path);
         const size_t capacity = MAX_PATH * 4;
         if (count >= capacity) count = capacity - 1;
         CopyMemory(destination, path, count * sizeof(WCHAR));
-        destination[count] = L'\\0';
+        destination[count] = L'\0';
     }
 
     static void Trace(const wchar_t* message) {
@@ -60,8 +60,8 @@ public:
             (int)sizeof(line) - 2, NULL, NULL);
         if (bytes > 0) {
             --bytes;
-            line[bytes++] = '\\r';
-            line[bytes++] = '\\n';
+            line[bytes++] = '\r';
+            line[bytes++] = '\n';
             DWORD written = 0;
             WriteFile(file, line, (DWORD)bytes, &written, NULL);
             FlushFileBuffers(file);
