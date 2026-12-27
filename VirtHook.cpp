@@ -1316,8 +1316,8 @@ static bool GetUntrackedHandleScope(HANDLE h,
                                g_RealNtBase.size()) == 0 &&
                     resolvedPath.size() == g_RealNtBase.size())
                 {
-                    virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER";
-                    inScope  = true;
+                    // HKCU hive root is outside the requested Software-only scope.
+                            inScope = false;
                 }
             }
 
@@ -1334,8 +1334,8 @@ static bool GetUntrackedHandleScope(HANDLE h,
                     std::wstring::size_type p = g_RealNtBase.rfind(L'\\');
                     if (p != std::wstring::npos) {
                         std::wstring sidClasses = g_RealNtBase.substr(p + 1) + L"_Classes";
-                        virtPath = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses;
-                        inScope  = true;
+                        virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
+                        inScope = true;
                     }
                 }
             }
@@ -3047,8 +3047,8 @@ static NTSTATUS NTAPI Hook_NtQueryKey(
                                           g_RealNtBase.size()) == 0 &&
                                 resolvedPath.size() == g_RealNtBase.size())
                             {
-                                virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER";
-                                inScope  = true;
+                                // HKCU hive root is outside the requested Software-only scope.
+                            inScope = false;
                             }
                         }
                         if (!inScope) {
@@ -3062,8 +3062,8 @@ static NTSTATUS NTAPI Hook_NtQueryKey(
                                 std::wstring sidClasses = (p != std::wstring::npos)
                                     ? g_RealNtBase.substr(p + 1) + L"_Classes" : L"";
                                 if (!sidClasses.empty()) {
-                                    virtPath = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses;
-                                    inScope  = true;
+                                    virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
+                        inScope = true;
                                 }
                             }
                         }
@@ -3694,8 +3694,8 @@ static NTSTATUS NTAPI Hook_NtEnumerateKey(
                                       g_RealNtBase.size()) == 0 &&
                             resolvedPath.size() == g_RealNtBase.size())
                         {
-                            virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER";
-                            inScope  = true;
+                            // HKCU hive root is outside the requested Software-only scope.
+                            inScope = false;
                         }
                     }
                     if (!inScope) {
@@ -3709,8 +3709,8 @@ static NTSTATUS NTAPI Hook_NtEnumerateKey(
                             std::wstring sidClasses = (p != std::wstring::npos)
                                 ? g_RealNtBase.substr(p + 1) + L"_Classes" : L"";
                             if (!sidClasses.empty()) {
-                                virtPath = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses;
-                                inScope  = true;
+                                virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
+                        inScope = true;
                             }
                         }
                     }
@@ -4579,8 +4579,8 @@ static NTSTATUS NTAPI Hook_NtSetValueKey(
                                       g_RealNtBase.size()) == 0 &&
                             resolvedPath.size() == g_RealNtBase.size())
                         {
-                            virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER";
-                            inScope  = true;
+                            // HKCU hive root is outside the requested Software-only scope.
+                            inScope = false;
                             VL_DBG(L"Hook_NtSetValueKey: untracked HKCU-root -> HKEY_CURRENT_USER virtPath=%s name=%s",
                                    virtPath.c_str(), FromUStr(ValueName).c_str());
                         }
@@ -4619,7 +4619,7 @@ static NTSTATUS NTAPI Hook_NtSetValueKey(
                                 if (p != std::wstring::npos)
                                     sidClasses = g_RealNtBase.substr(p + 1) + L"_Classes";
                             }
-                            std::wstring virtPathHKU  = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses;
+                            std::wstring virtPathHKU  = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes";
                             std::wstring virtPathHKLM = g_VirtNtBase + L"\\HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
 
                             VL_DBG(L"Hook_NtSetValueKey: untracked _Classes-root write to HKU=%s AND HKLM=%s name=%s",
@@ -4815,7 +4815,7 @@ static void RegTombstoneHkcrMirror(const std::wstring& logPath)
         if (p != std::wstring::npos)
             sidClasses = g_RealNtBase.substr(p + 1) + L"_Classes";
         mirrorLogPath  = classesRoot + suffix;
-        mirrorVirtPath = g_VirtNtBase + L"\\HKEY_USERS\\" + sidClasses + suffix;
+        mirrorVirtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER\\Software\\Classes" + suffix;
         VL_DBG(L"RegTombstoneHkcrMirror: HKLM->Classes mirror virtPath=%s", mirrorVirtPath.c_str());
     }
 
@@ -5057,8 +5057,8 @@ static NTSTATUS NTAPI Hook_NtDeleteValueKey(
                                       g_RealNtBase.size()) == 0 &&
                             resolvedPath.size() == g_RealNtBase.size())
                         {
-                            virtPath = g_VirtNtBase + L"\\HKEY_CURRENT_USER";
-                            inScope  = true;
+                            // HKCU hive root is outside the requested Software-only scope.
+                            inScope = false;
                             VL_DBG(L"Hook_NtDeleteValueKey: untracked HKCU-root tombstone virtPath=%s name=%s",
                                    virtPath.c_str(), FromUStr(ValueName).c_str());
                         }
