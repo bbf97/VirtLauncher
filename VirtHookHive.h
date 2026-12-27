@@ -6,10 +6,14 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #include <windows.h>
 #include <sddl.h>
 #include <string>
 #include <wchar.h>
+#include <stdio.h>
 #include <wctype.h>
 
 class VirtHookHiveManager {
